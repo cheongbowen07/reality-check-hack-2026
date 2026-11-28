@@ -85,6 +85,9 @@ class Arm:
         self._flange = model.body("tool0").id
         self._base = model.body("base_link").id
         self._jr = np.zeros((3, model.nv))
+        self._fixture = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "fixture")
+        under = lambda b: b != 0 and (b == self._base or under(int(model.body_parentid[b])))
+        self._robot = np.array([under(b) for b in range(model.nbody)])
 
     def fk(self, q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         self.data.qpos[:NUM_JOINTS] = q
@@ -103,6 +106,18 @@ class Arm:
         mujoco.mj_kinematics(self.model, self.data)
         pts = (self.data.xpos[self._box] - self.data.xpos[self._base]) @ self.data.xmat[self._base].reshape(3, 3)
         return min(float((sign * (pts[:, axis] - bound)).min()) for axis, bound, sign in SAFETY_PLANES)
+
+    def hits_fixture(self, q: np.ndarray) -> bool:
+        """Whether the arm or gripper at q (the gripper as last solved, the parts at their defaults)
+        touches the fixture."""
+        if self._fixture < 0:
+            return False
+        self.data.qpos[:NUM_JOINTS] = q
+        mujoco.mj_kinematics(self.model, self.data)
+        mujoco.mj_collision(self.model, self.data)
+        con = self.data.contact
+        b1, b2 = self.model.geom_bodyid[con.geom1[:self.data.ncon]], self.model.geom_bodyid[con.geom2[:self.data.ncon]]
+        return bool(np.any(((b1 == self._fixture) & self._robot[b2]) | ((b2 == self._fixture) & self._robot[b1])))
 
     def site_yaw(self, q: np.ndarray) -> float:
         """Yaw (as in `down_rotation`) of the closing axis at q."""
