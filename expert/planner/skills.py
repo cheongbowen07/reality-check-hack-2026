@@ -17,7 +17,7 @@ from typing import Protocol
 import numpy as np
 
 from .kinematics import closing_yaw, command_for_width, pad_depth_for_width
-from .motion import HOME_Q, Command, Pose, Tracker, hold, move, move_joints, nearest_down, yaw_of
+from .motion import HOME_Q, Command, Pose, Tracker, hold, move, move_joints, nearest_down, path_margin, yaw_of
 
 PAD_HALF = 0.0325  # pad half-length along the approach axis
 TABLE_CLEAR = 0.0025  # pad bottom above the table at a low grasp
@@ -33,6 +33,7 @@ FINGER_HALF = 0.02  # finger half-width across the closing axis
 FIXTURE_MARGIN = 0.003  # finger footprint this far off the fixture's footprint at least
 SMALL_WASHER_SPEED = 0.3
 CLEAR_STEP = 0.08  # a part too close to the fixture to grasp is carried this far away from it
+LEVEL_BOX_MARGIN = 0.08  # m, joint-origin clearance to the safety box wanted for a level-tool pose
 
 
 class Scene(Protocol):
@@ -201,14 +202,15 @@ def _frame_from(u_local: np.ndarray, a_local: np.ndarray, u_world: np.ndarray, a
     return basis(u_world, a_world) @ basis(u_local, a_local).T
 
 
-def _insert_plan(scene: Scene, tr: Tracker, name: str, seat,
-                 mouth_extra: float = 0.0) -> tuple[np.ndarray, np.ndarray, float, dict]:
+def _insert_plan(scene: Scene, tr: Tracker, name: str, seat, mouth_extra: float = 0.0,
+                 approach: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, float, dict]:
     """(tool rotation, site at release, align height above it, in-hand points) from the bolt's current
     pose in the hand. Called again after the turn: long bolts swing in the pads while being turned."""
     local = _in_site(scene, name, tr)
     u_local = _unit(local["tip"] - local["under_head"])
-    fyaw = scene.fixture_yaw()
-    approach = np.array([math.cos(fyaw), math.sin(fyaw), 0.0])  # tray side -> holes: tool body over the tray
+    if approach is None:
+        fyaw = scene.fixture_yaw()
+        approach = np.array([math.cos(fyaw), math.sin(fyaw), 0.0])  # tray side -> holes: tool body over the tray
     rot = _frame_from(u_local, np.array([0.0, 0.0, 1.0]), np.array([0.0, 0.0, -1.0]), approach)
     hole = np.array([*seat.xy, 0.0])
     # Site such that the bolt axis passes through the hole axis; pad centre at the release height.
@@ -234,21 +236,33 @@ def insert_bolt(scene: Scene, tr: Tracker, name: str, seat_id: str, *, fast: flo
     With `over_part` (a washer already lies on the hole) the bolt is turned before it travels and carried a
     full bolt length higher: turning on the way lets the tip dip and sweep the washer off the fixture."""
     seat = scene.seat(seat_id)
-    fyaw = scene.fixture_yaw()
-    approach = np.array([math.cos(fyaw), math.sin(fyaw), 0.0])
     extra = 0.02 if over_part else 0.0  # tip well above a washer lying on the mouth while aligning
-    rot, site_release, align_dz, local = _insert_plan(scene, tr, name, seat, extra)
-    hang = float(local["hang"])
-    if over_part:
-        hang = max(hang, float(np.linalg.norm(local["tip"])))
+
+    def poses(a):  # the executed path: raise, turn in place, carry level, down to align, release
+        rot_, site_, dz_, local_ = _insert_plan(scene, tr, name, seat, extra, a)
+        z = _carry_height(tr, max(float(local_["hang"]), float(np.linalg.norm(local_["tip"]))))
+        above_ = site_ + np.array([0.0, 0.0, max(0.06, dz_ + 0.03, z - site_[2])]) - 0.05 * a
+        return [(np.array([*tr.ref.pos[:2], z]), tr.ref.rot), (np.array([*tr.ref.pos[:2], above_[2]]), rot_),
+                (above_, rot_), (site_ + [0, 0, dz_], rot_), (site_, rot_)]
+    approach = level_approach(tr, scene.fixture_yaw(), poses)
+    rot, site_release, align_dz, local = _insert_plan(scene, tr, name, seat, extra, approach)
+    # Turned in place at a height that clears the fixture with the whole bolt below the pads, then carried
+    # level: turning on the way lets the tip dip and sweep the fixture (or a washer lying on it).
+    hang = max(float(local["hang"]), float(np.linalg.norm(local["tip"])))
     carry_z = _carry_height(tr, hang)
     yield from move(tr, Pose(np.array([*tr.ref.pos[:2], carry_z]), tr.ref.rot), speed=fast, phase="raise")
     above = site_release + np.array([0.0, 0.0, max(0.06, align_dz + 0.03, carry_z - site_release[2])]) - 0.05 * approach
-    if over_part:
-        yield from move(tr, Pose(np.array([*tr.ref.pos[:2], above[2]]), rot), speed=fast, phase="turn", turn_speed=2.5)
+    yield from move(tr, Pose(np.array([*tr.ref.pos[:2], above[2]]), rot), speed=fast, phase="turn", turn_speed=2.5)
     yield from move(tr, Pose(above, rot), speed=fast, phase="transfer", turn_speed=2.5)
+    for _ in range(2):  # a long reach (a far spawn) can end the move short; a slanted align would then dip
+        if float(np.linalg.norm(tr.measured()[0] - above)) < 0.01:
+            break
+        yield from move(tr, Pose(above, rot), speed=slow, phase="transfer_fix", tol=0.004)
     yield from hold(tr, 3, "transfer_settle")
-    rot, site_release, align_dz, _ = _insert_plan(scene, tr, name, seat, extra)  # re-measure after the turn
+    rot, site_release, align_dz, _ = _insert_plan(scene, tr, name, seat, extra, approach)  # re-measure after the turn
+    # Over the align point at transfer height first, then straight down to it.
+    yield from move(tr, Pose(np.array([*site_release[:2], max(above[2], site_release[2] + align_dz)]), rot),
+                    speed=slow, phase="align_above", tol=0.004)
     yield from move(tr, Pose(site_release + [0, 0, align_dz], rot), speed=slow, phase="align", tol=0.003)
     hole_xy = np.asarray(seat.xy, dtype=float)
     if washer is not None:  # through the washer's bore: within its play of the washer centre
@@ -437,20 +451,42 @@ def place_washer(scene: Scene, tr: Tracker, name: str, target_xy: np.ndarray, re
     yield from move(tr, Pose.down([*site_xy, up + hang], yaw), speed=slow, phase="retreat")
 
 
+def level_approach(tr: Tracker, fyaw: float, poses, spread: float = 60.0,
+                   want: float = LEVEL_BOX_MARGIN) -> np.ndarray:
+    """Horizontal tool direction near the fixture's `fyaw` whose `poses(approach)` (tool level, so wrist 2
+    trails the grasp by ~0.35 m) keep every joint origin inside the safety box (contestants/SAFETY.md)."""
+    best, best_score = None, -np.inf
+    for d in sorted(np.radians(np.arange(-spread, spread + 1.0, 15.0)), key=abs):
+        a = np.array([math.cos(fyaw + d), math.sin(fyaw + d), 0.0])
+        margin = path_margin(tr, poses(a))
+        if margin >= want:  # nearest the fixture's yaw with room to spare
+            return a
+        if margin > best_score:
+            best, best_score = a, margin
+    return best
+
+
 def stand_bolt_in_tray(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float) -> Iterator[Command]:
     """A bolt held near its tip, turned head-down with the tool horizontal over the tray, set on its head."""
     tray = scene.seat("tray")
     local = _in_site(scene, name, tr)
     u_local = _unit(local["tip"] - local["under_head"])
-    fyaw = scene.fixture_yaw()
-    approach = np.array([math.cos(fyaw), math.sin(fyaw), 0.0])  # tool body outboard of the tray
-    rot = _frame_from(u_local, np.array([0.0, 0.0, 1.0]), np.array([0.0, 0.0, 1.0]), approach)
     target = np.array([*tray.xy, tray.floor_z + 0.004])  # the head's end face just above the floor
+
+    def poses(a):  # tool body outboard of the tray
+        rot_ = _frame_from(u_local, np.array([0.0, 0.0, 1.0]), np.array([0.0, 0.0, 1.0]), a)
+        site_ = target - rot_ @ local["head"]
+        z = _carry_height(tr, float(local["hang"]))
+        above_ = site_ + np.array([0.0, 0.0, max(0.08, z - site_[2])]) - 0.04 * a
+        return [(np.array([*tr.ref.pos[:2], z]), tr.ref.rot), (above_, rot_), (site_ + [0, 0, 0.03], rot_),
+                (site_, rot_)]
+    approach = level_approach(tr, scene.fixture_yaw(), poses, spread=180.0, want=0.04)
+    rot = _frame_from(u_local, np.array([0.0, 0.0, 1.0]), np.array([0.0, 0.0, 1.0]), approach)
     site = target - rot @ local["head"]
     carry_z = _carry_height(tr, float(local["hang"]))
     yield from move(tr, Pose(np.array([*tr.ref.pos[:2], carry_z]), tr.ref.rot), speed=fast, phase="raise")
     above = site + np.array([0.0, 0.0, max(0.08, carry_z - site[2])]) - 0.04 * approach
-    yield from move(tr, Pose(above, rot), speed=fast, phase="transfer", turn_speed=2.5)
+    yield from move(tr, Pose(above, rot), speed=fast, phase="transfer", turn_speed=1.2)  # slow: a long bolt held by its tip slips
     yield from hold(tr, 3, "transfer_settle")
     local = _in_site(scene, name, tr)  # re-measure after the turn
     u_local = _unit(local["tip"] - local["under_head"])

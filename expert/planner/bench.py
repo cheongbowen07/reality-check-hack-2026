@@ -28,6 +28,7 @@ def _one(job: tuple[str, int]) -> dict:
         _ENVS[task_id] = tt.TabletopEnv(lookup(task_id))
     try:
         r = run_episode(task_id, seed, env=_ENVS[task_id])
+        r["protective_stop"] = getattr(_ENVS[task_id], "protective_stop", None)
     except Exception as exc:  # noqa: BLE001 - a crash is a failed seed
         r = {"task": task_id, "seed": seed, "success": False, "error": repr(exc)}
     return r
@@ -52,7 +53,9 @@ def main() -> None:
         rs = [r for r in results if r["task"] == t]
         ok = sum(r["success"] for r in rs)
         fails = Counter(r.get("last_phase", r.get("error", "?"))[:40] for r in rs if not r["success"])
-        print(f"{t:34s} {ok:3d}/{len(rs):<3d} {dict(fails) if fails else ''}", flush=True)
+        stops = Counter(r["protective_stop"]["limit"] for r in rs if r.get("protective_stop"))
+        print(f"{t:34s} {ok:3d}/{len(rs):<3d} stops={sum(stops.values())} {dict(stops) if stops else ''} "
+              f"{dict(fails) if fails else ''}", flush=True)
 
 
 if __name__ == "__main__":

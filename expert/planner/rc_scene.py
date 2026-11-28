@@ -129,7 +129,9 @@ def run_episode(task, seed: int, *, record: bool = False, env: tt.TabletopEnv | 
            "goals_met": [bool(g.met) for g in ev.goals], "violations": list(ev.violations), "success": bool(result.success),
            "steps": env.step_count, "score": round(float(result.score), 2), "last_phase": phases[-1],
            "phase_steps": {p: phases.count(p) for p in dict.fromkeys(phases)},
-           "safety_peaks": {k: round(float(v), 1) for k, v in peaks.items()}}
+           "safety_peaks": {k: round(float(v), 1) for k, v in peaks.items()},
+           "protective_stop": getattr(env, "protective_stop", None),
+           "limited": {f"{k}:{p}": n for (k, p), n in tracker.limited.items()}}
     if record:
         out["trajectory"] = steps
     return out

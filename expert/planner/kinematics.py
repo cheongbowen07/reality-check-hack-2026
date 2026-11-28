@@ -18,9 +18,16 @@ import numpy as np
 
 NUM_JOINTS = 6
 SITE = "gripperframe"
-# Elbow is limited to +-160 deg in the judge's actuator ctrlrange; others +-2 pi.
-JOINT_LIMITS = np.array([[-2 * math.pi, 2 * math.pi]] * 3 + [[-2 * math.pi, 2 * math.pi]] * 3)
-JOINT_LIMITS[2] = (-2.7925, 2.7925)
+HOME_J1 = -2.932028
+# Protective-stop limits of the real arm (contestants/SAFETY.md), with margin: J1 within HOME +-90 deg,
+# J3 in [-160, -30] deg (the elbow-bent branch of HOME); others +-2 pi.
+JOINT_LIMITS = np.array([[-2 * math.pi, 2 * math.pi]] * 6)
+JOINT_LIMITS[0] = (HOME_J1 - math.radians(85.0), HOME_J1 + math.radians(85.0))
+JOINT_LIMITS[2] = (math.radians(-156.0), math.radians(-34.0))
+# Safety box on every UR joint origin, base frame: axis, bound, +1 lower / -1 upper bound.
+SAFETY_PLANES = ((2, -0.20, 1), (1, 0.45, -1), (1, -0.60, 1), (0, -0.50, 1), (0, 0.95, -1))
+BOX_BODIES = ("shoulder_link", "upper_arm_link", "forearm_link", "wrist_1_link", "wrist_2_link", "wrist_3_link",
+              "tool0")
 
 # Inner pad gap (m) and pad-centre depth beyond the site (m), measured on the judge model
 # (gripper command g in [0, 1], 1 = open); see scratch grip sweep 2026-11-28.
@@ -74,12 +81,28 @@ class Arm:
         self.data = mujoco.MjData(model)
         self.site = model.site(SITE).id
         self._jp = np.zeros((3, model.nv))
+        self._box = np.array([model.body(b).id for b in BOX_BODIES])
+        self._flange = model.body("tool0").id
+        self._base = model.body("base_link").id
         self._jr = np.zeros((3, model.nv))
 
     def fk(self, q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         self.data.qpos[:NUM_JOINTS] = q
         mujoco.mj_kinematics(self.model, self.data)
         return self.data.site_xpos[self.site].copy(), self.data.site_xmat[self.site].reshape(3, 3).copy()
+
+    def flange(self, q: np.ndarray) -> np.ndarray:
+        """Flange (tool0) origin at q: the point the tool speed limit applies to."""
+        self.data.qpos[:NUM_JOINTS] = q
+        mujoco.mj_kinematics(self.model, self.data)
+        return self.data.xpos[self._flange].copy()
+
+    def box_margin(self, q: np.ndarray) -> float:
+        """Smallest distance (m) of the joint origins at q inside the safety box; negative when outside."""
+        self.data.qpos[:NUM_JOINTS] = q
+        mujoco.mj_kinematics(self.model, self.data)
+        pts = (self.data.xpos[self._box] - self.data.xpos[self._base]) @ self.data.xmat[self._base].reshape(3, 3)
+        return min(float((sign * (pts[:, axis] - bound)).min()) for axis, bound, sign in SAFETY_PLANES)
 
     def site_yaw(self, q: np.ndarray) -> float:
         """Yaw (as in `down_rotation`) of the closing axis at q."""
