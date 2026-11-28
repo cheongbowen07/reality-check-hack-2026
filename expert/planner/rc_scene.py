@@ -75,20 +75,29 @@ def _start_kinds(env: tt.TabletopEnv, goals) -> str:
     return ",".join(kinds)
 
 
+# Free-space phases where executed steps may be perturbed (DART-style): the expert re-tracks its reference
+# from wherever the arm ends up, so the recorded labels are recoveries. Contact phases stay clean.
+NOISE_PHASES = {"approach", "raise", "transfer", "lift", "retreat", "reorient", "laydown_lift", "laydown_up",
+                "topple_approach", "topple_up", "regrasp_up"}
+
+
 class PlannerExpert:
     """Drop-in for expert/scripted.py's `Expert`: `run(seed, recorder=fn)` calls fn(obs, dq, grip) with the
     observation each action was chosen from, then steps the env. Leaves `env.render` as the caller set it."""
 
-    def __init__(self, env: tt.TabletopEnv) -> None:
+    def __init__(self, env: tt.TabletopEnv, noise: float = 0.0) -> None:
         self.env = env
+        self.noise = noise
 
     def run(self, seed: int, max_steps: int = 1200, verbose: bool = False, recorder=None) -> dict:
         return run_episode(self.env.task_def.task_id, seed, env=self.env, recorder=recorder,
-                           render=self.env.render, max_steps=max_steps)
+                           render=self.env.render, max_steps=max_steps, noise=self.noise)
 
 
 def run_episode(task, seed: int, *, record: bool = False, env: tt.TabletopEnv | None = None,
-                recorder=None, render: bool = False, max_steps: int | None = None) -> dict:
+                recorder=None, render: bool = False, max_steps: int | None = None, noise: float = 0.0) -> dict:
+    """`noise` > 0: an Ornstein-Uhlenbeck offset (increment std `noise` rad, decay 0.85) is added to the
+    executed joint step in NOISE_PHASES; the recorder still sees the expert's clean step."""
     if env is None:
         from .variants import task as lookup
         env = tt.TabletopEnv(lookup(task) if isinstance(task, str) else task)
@@ -101,11 +110,18 @@ def run_episode(task, seed: int, *, record: bool = False, env: tt.TabletopEnv | 
     start = _start_kinds(env, goals)
     script = goal_script(scene, tracker, goals)
     steps, phases, result = [], [], None
+    rng = np.random.default_rng([int(seed), 0x6E6F])
+    ou = np.zeros(6)
     for _ in range(min(env.spec.episode_length, max_steps or env.spec.episode_length)):
         cmd = next(script)
         if recorder is not None:
             recorder(obs, cmd.delta.copy(), float(cmd.gripper))
-        result = env.step(JointDelta(tuple(float(x) for x in cmd.delta), float(cmd.gripper)))
+        executed = cmd.delta
+        if noise > 0.0:
+            ou = 0.85 * ou + rng.normal(0.0, noise, 6)
+            if cmd.phase in NOISE_PHASES:
+                executed = np.clip(cmd.delta + ou, -0.05, 0.05)
+        result = env.step(JointDelta(tuple(float(x) for x in executed), float(cmd.gripper)))
         obs = result.obs
         tracker.observe(result.obs.joint_pos, env.target)
         phases.append(cmd.phase)

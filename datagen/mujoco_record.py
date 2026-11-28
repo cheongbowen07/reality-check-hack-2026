@@ -96,7 +96,7 @@ def parse_seeds(text: str) -> list[int]:
 
 
 def record(task_id: str, seeds: list[int], out: Path, *, profile: str = "public", repo_id: str = "local/rc-mujoco",
-           log=print) -> dict:
+           noise: float = 0.0, log=print) -> dict:
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     from rc_engine.tasks import tabletop as tt
 
@@ -106,7 +106,7 @@ def record(task_id: str, seeds: list[int], out: Path, *, profile: str = "public"
     env = tt.TabletopEnv(lookup(task_id))
     env.render = True
     use_profile(env, profile)
-    expert = PlannerExpert(env)
+    expert = PlannerExpert(env, noise=noise)
     ds = LeRobotDataset.create(repo_id=repo_id, fps=20, features=features(), root=str(out),
                                robot_type="ur12e_robotiq_2f140", use_videos=True)
     extra, kept, frames_total = [], 0, 0
@@ -129,7 +129,7 @@ def record(task_id: str, seeds: list[int], out: Path, *, profile: str = "public"
         except Exception as exc:  # noqa: BLE001 - one bad seed must not lose the shard
             r = {"success": False, "error": f"{type(exc).__name__}: {exc}"[:300], "start": "", "steps": 0, "score": 0.0}
         instruction = env.spec.sentence()
-        row = {"task": task_id, "seed": seed, "profile": profile, "success": bool(r["success"]),
+        row = {"task": task_id, "seed": seed, "profile": profile, "noise": noise, "success": bool(r["success"]),
                "steps": r.get("steps"), "score": r.get("score"), "start": r.get("start"),
                "instruction": instruction, "error": r.get("error"), "episode_index": None}
         if r["success"]:
@@ -145,7 +145,7 @@ def record(task_id: str, seeds: list[int], out: Path, *, profile: str = "public"
         log(json.dumps({**row, "wall_s": round(time.time() - t0, 1)}))
     ds.finalize()
     (out / "meta" / "episodes_extra.jsonl").write_text("".join(json.dumps(r) + "\n" for r in extra))
-    return {"task": task_id, "profile": profile, "seeds": len(seeds), "kept": kept, "frames": frames_total}
+    return {"task": task_id, "profile": profile, "noise": noise, "seeds": len(seeds), "kept": kept, "frames": frames_total}
 
 
 def main() -> None:
@@ -154,8 +154,9 @@ def main() -> None:
     ap.add_argument("--seeds", required=True)
     ap.add_argument("--out", required=True, help="new dataset folder (must not exist)")
     ap.add_argument("--profile", choices=["public", "wide", "nominal"], default="public")
+    ap.add_argument("--noise", type=float, default=0.0)
     args = ap.parse_args()
-    print(json.dumps(record(args.task, parse_seeds(args.seeds), Path(args.out), profile=args.profile)))
+    print(json.dumps(record(args.task, parse_seeds(args.seeds), Path(args.out), profile=args.profile, noise=args.noise)))
 
 
 if __name__ == "__main__":
