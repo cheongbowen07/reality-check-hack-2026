@@ -51,6 +51,7 @@ STEP_CLAMP = 0.05
 STEP_LIMIT = 0.045  # what we plan for, below the engine's clamp
 DOWN = np.array([0.0, 0.0, -1.0])
 UP = np.array([0.0, 0.0, 1.0])
+QUICK_GRASP_PARTS = ("bolt_m24x70", "bolt_m30x100", "nut_m24", "nut_m30", "nut_m36")
 TRANSIT_Z = 0.30  # TCP height for moves across the cell (fixture top is 0.115)
 TABLE_CLEAR = 0.003
 
@@ -540,7 +541,8 @@ class Expert:
     def _pick(self, name: str, R: np.ndarray, centre: np.ndarray, width: float,
               depth: float = 0.016, approach: float = 0.07, floor: float = TABLE_CLEAR,
               carry: float = 1.0, lift: float = 0.10, close_gap: float | None = None,
-              ramp: int = 0, attempts: int = 1, retry_offset: np.ndarray | None = None) -> Iterator[JointDelta]:
+              ramp: int = 0, attempts: int = 1, retry_offset: np.ndarray | None = None,
+              quick: bool | None = None) -> Iterator[JointDelta]:
         gap = min(0.125, width + 0.035)
         if not self._grasp_reachable(R, centre, width, depth, floor, approach):
             # Near the edge of reach a straight-down grasp puts the wrist past the safety box: lean the
@@ -565,6 +567,14 @@ class Expert:
             yield from self._transit(pre, R)
         refine = getattr(self.env, "refine_part", None)
         opening = getattr(self.env, "grip_opening", None)  # measured opening (policy-side world only)
+        # Heavier parts (M24/M30 bolts, M24+ nuts) are not knocked by a quicker descent/close/lift; the 9 g
+        # M16, small clutter and the thin washer keep the slow grasp.
+        # Not for bolts going into holes: a quicker grasp shifts them in the fingers and costs insertion
+        # precision (bolt_to_hole -4.9 in a 16-seed A/B); tray strategies opt in with quick=True.
+        pid = getattr(self.part(name), "part_id", "")
+        if quick is None:
+            quick = pid.startswith("nut")
+        quick = bool(quick) and os.environ.get("RC_QUICK_GRASP", "1") == "1" and pid in QUICK_GRASP_PARTS
         for attempt in range(attempts):
             if attempt:  # it slipped out as the fingers closed: open, back up, look again, retry lower
                 yield from self._set_grip(cmd_for_gap(gap), steps=4)
@@ -585,7 +595,7 @@ class Expert:
             yield from self._set_grip(cmd_for_gap(gap), steps=2)
             # The grasp itself stays slow in every mode: small parts (the 9 g M16 bolt) are knocked or
             # dropped by a faster descent, a shorter close or a quicker lift.
-            yield from self._move(p, R, speed=0.12, fine=True)
+            yield from self._move(p, R, speed=0.20 if quick else 0.12, fine=True)
             yield from self._settle()
             z0 = self.pose(name)[0][2]
             target = 0.0 if close_gap is None else cmd_for_gap(close_gap)
@@ -595,7 +605,7 @@ class Expert:
                     yield from self._set_grip(c0 + (target - c0) * i / ramp, steps=1)
                 yield from self._set_grip(target, steps=8)
             else:
-                yield from self._set_grip(target, steps=14)
+                yield from self._set_grip(target, steps=9 if quick else 14)
             yield SYNC
             if attempt + 1 < attempts and opening is not None and opening() < 0.15:
                 continue
@@ -604,7 +614,7 @@ class Expert:
         if hook is not None:
             hook(name, width)  # a policy-side world attaches its pose estimate to the gripper
         self.carry = carry
-        yield from self._move(p + UP * lift, R, speed=0.15, fine=True)
+        yield from self._move(p + UP * lift, R, speed=0.25 if quick else 0.15, fine=True)
         yield from self._hold(3)
         yield SYNC
         check = getattr(self.env, "grasp_ok", None)
@@ -881,7 +891,7 @@ class Expert:
 
     def _bolt_lying_to_tray(self, name, goal, slot, slots):
         R, centre, width = self._bolt_lying_grasp(name)
-        yield from self._pick(name, R, centre, width)
+        yield from self._pick(name, R, centre, width, quick=True)
         seat = self.env.seats[goal.seat]
         p_goal, q_goal = self._tray_target(goal, slot, slots)
         # Keep the bolt's own roll, turn its axis onto the tray's long side (either way round).
@@ -924,16 +934,16 @@ class Expert:
         return R, p, part.diameter
 
     def _pick_at(self, name: str, R: np.ndarray, p: np.ndarray, width: float,
-                 approach: float = 0.07, lift: float = 0.10) -> Iterator[JointDelta]:
+                 approach: float = 0.07, lift: float = 0.10, quick: bool | None = None) -> Iterator[JointDelta]:
         """Like _pick, but with the grasp TCP position given directly."""
         centre = p + R[:, 2] * (tip_for_gap(width) - 0.016)
-        yield from self._pick(name, R, centre, width, depth=0.016, approach=approach, lift=lift)
+        yield from self._pick(name, R, centre, width, depth=0.016, approach=approach, lift=lift, quick=quick)
 
     def _bolt_upright_to_tray(self, name, goal, slot, slots):
         """On its head (standing or leaning): grasp low on the shank, stand it on its head in the tray."""
         part = self.part(name)
         R, p, width = self._bolt_head_down_grasp(name)
-        yield from self._pick_at(name, R, p, width)
+        yield from self._pick_at(name, R, p, width, quick=True)
         seat = self.env.seats[goal.seat]
         # Stand it on its head in the tray: axis straight down, at its tray slot.
         p_goal, _ = self._tray_target(goal, slot, slots)
