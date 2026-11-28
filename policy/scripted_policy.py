@@ -127,9 +127,10 @@ class RCScriptedPolicy(Policy):
                 return abs(u) < seat.half[0] and abs(v) < seat.half[1] and pos[2] < seat.top_z + 0.05
             if seat.kind == "hole_vertical":
                 if part.shape == "washer":
-                    # back at f37aca4's 6 mm (3 mm could re-pick a correctly seated washer read just over 3 mm, even
-                    # with a bolt already through it; it did not rescue the 7 mm misses it was meant for)
-                    return d < 0.006 and abs(pos[2] - (seat.top_z + 0.5 * part.thickness)) < 0.01
+                    # 4 mm: perception reads washer offsets ~0.77x true, so this retries true misses past ~5.2 mm
+                    # (engine tolerance 5 mm) without re-picking good ones. 3 mm re-picked correctly seated washers
+                    # (even under a bolt); 6 mm left true 5-7 mm misses unretried (gate: washer_over_bore step limits).
+                    return d < 0.004 and abs(pos[2] - (seat.top_z + 0.5 * part.thickness)) < 0.01
                 return d < 0.005 and R[2, 0] > 0.9
             if seat.kind == "hex_pocket":
                 return d < 0.005 and abs(R[2, 2]) > 0.9 and pos[2] < seat.top_z + 0.01
