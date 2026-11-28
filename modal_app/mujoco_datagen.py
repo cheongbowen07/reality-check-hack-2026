@@ -7,6 +7,7 @@ somewhere else.
 
     modal run modal_app/mujoco_datagen.py --plan-name smoke --run smoke1
     modal run modal_app/mujoco_datagen.py --plan-name full --run v1
+    modal run --detach modal_app/mujoco_datagen.py --plan-name focus --run focus-v1 --action target --max-containers 60
 """
 
 import json
@@ -23,6 +24,11 @@ if modal.is_local() and "class SafetyBox" not in (PACK_ENGINE / "rc_engine" / "a
     raise SystemExit(f"{PACK_ENGINE} predates the protective stop: point RC_PACK_ENGINE at the a4979fcf bundle's engine")
 # Below 30/40 planner successes on seeds 0-39 with that engine: not worth the containers.
 DROP = {"var_bolt_m30_tray_standing"}
+# The stacks the policy data covers worst: M24/M30 bolts into the hole and standing in the tray, bolt
+# through a washer. Kept even where under 30/40 (M30 standing): only successful episodes are recorded.
+FOCUS = ["var_bolt_m24_hole", "var_bolt_m30_hole", "var_bolt_m24_tray_standing", "var_bolt_m30_tray_standing",
+         "var_bolt_through_washer", "var_bolt_through_washer_m24", "var_bolt_through_washer_swap",
+         "var_bolt_through_washer_m24_swap"]
 
 image = (
     modal.Image.debian_slim(python_version="3.11")
@@ -118,10 +124,15 @@ def list_variants() -> list:
 def plan(kind: str) -> list[tuple]:
     """(task, seeds, profile, noise) per shard. Seeds start at 10000: 0-199 stay our evaluation seeds.
     `noisy` (run v2): new seeds from 20000, every shard with DART noise 0.006, half of them wide."""
-    variants = [v for v in list_variants.remote() if v not in DROP]
-    public = ["bolt_to_tray", "bolt_and_nut_to_fixture"]
     if kind == "smoke":
         return [("bolt_to_tray", [10000, 10001], "public", 0.0), ("var_bolt_m24_nut_m36_fixture", [10000], "wide", 0.0)]
+    if kind == "focus-smoke":
+        return [("var_bolt_m30_hole", [30000], "public", 0.0), ("var_bolt_through_washer_m24_swap", [30000], "wide", 0.0)]
+    public = ["bolt_to_tray", "bolt_and_nut_to_fixture"]
+    if kind == "focus":  # seeds from 30000: clear of full/noisy (10000-10479, 20000-20319)
+        return [(t, list(range(s0, s0 + 16)), "wide" if i % 3 == 2 else "public", 0.0)
+                for t in FOCUS for i, s0 in enumerate(range(30000, 30000 + 112, 16))]
+    variants = [v for v in list_variants.remote() if v not in DROP]
     first, noise, wide_every = 10000, 0.0, 3
     if kind == "full":
         per_public, per_variant, shard = 480, 80, 16
@@ -142,7 +153,7 @@ def plan(kind: str) -> list[tuple]:
 
 @app.local_entrypoint()
 def main(plan_name: str = "smoke", run: str = "smoke1", poses: bool = False, real: bool = False,
-         action: str = "step"):
+         action: str = "step", max_containers: int = 0):
     if real:  # modal run modal_app/mujoco_datagen.py --real
         print(json.dumps(prepare_real.remote()), flush=True)
         return
@@ -158,7 +169,8 @@ def main(plan_name: str = "smoke", run: str = "smoke1", poses: bool = False, rea
             for t, seeds, prof, noise in jobs]
     print(f"{len(args)} shards, {sum(len(a[1]) for a in args)} seeds", flush=True)
     results = []
-    for res in record_shard.starmap(args, return_exceptions=True, order_outputs=False):
+    fn = record_shard.with_options(max_containers=max_containers) if max_containers > 0 else record_shard
+    for res in fn.starmap(args, return_exceptions=True, order_outputs=False):
         if isinstance(res, Exception):
             res = {"error": f"{type(res).__name__}: {res}"[:500]}
         results.append(res)
