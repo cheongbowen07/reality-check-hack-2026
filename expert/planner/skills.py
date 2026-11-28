@@ -54,7 +54,7 @@ def _unit(v: np.ndarray) -> np.ndarray:
 
 
 def plan_grasp(scene: Scene, name: str, rot_now: np.ndarray, *, near_head: bool = False,
-               laydown: bool = False) -> Grasp:
+               laydown: bool = False, near_tip: bool = False) -> Grasp:
     info = scene.part_info(name)
     pos, rot = scene.part_pose(name)
     low_pad = TABLE_CLEAR + PAD_HALF
@@ -70,6 +70,8 @@ def plan_grasp(scene: Scene, name: str, rot_now: np.ndarray, *, near_head: bool 
         if abs(u[2]) < 0.45:  # lying
             if near_head:
                 t = UNDER_HEAD_GRIP
+            elif near_tip:  # to stand it on its head: pads well clear of the tray floor
+                t = max(UNDER_HEAD_GRIP, shank - 0.014)
             else:  # across the shank near the centre of mass
                 t = float(np.clip(np.dot(scene.part_com(name) - under, u), 0.018, shank - 0.012))
             point = under + u * t
@@ -114,8 +116,8 @@ def _in_site(scene: Scene, name: str, tr: Tracker) -> dict[str, np.ndarray]:
 
 
 def pick(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float,
-         near_head: bool = False, laydown: bool = False) -> Iterator[Command]:
-    grasp = plan_grasp(scene, name, tr.ref.rot, near_head=near_head, laydown=laydown)
+         near_head: bool = False, laydown: bool = False, near_tip: bool = False) -> Iterator[Command]:
+    grasp = plan_grasp(scene, name, tr.ref.rot, near_head=near_head, laydown=laydown, near_tip=near_tip)
     open_cmd = min(1.0, command_for_width(grasp.width + 0.035))
     site = site_for_pad(grasp.pad, grasp.width)
     tr.gripper = open_cmd
@@ -230,11 +232,12 @@ def seat_nut(scene: Scene, tr: Tracker, name: str, seat_id: str, *, fast: float,
 
 
 def _pick_with_retries(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float, attempts: int,
-                       near_head: bool = False, laydown: bool = False) -> Iterator[Command]:
+                       near_head: bool = False, laydown: bool = False, near_tip: bool = False) -> Iterator[Command]:
     """Yields the pick motion; the generator's return value says whether the part came up."""
     for _ in range(attempts):
         start_low = float(scene.part_points(name)["lowest"][2])
-        yield from pick(scene, tr, name, fast=fast, slow=slow, near_head=near_head, laydown=laydown)
+        yield from pick(scene, tr, name, fast=fast, slow=slow, near_head=near_head, laydown=laydown,
+                        near_tip=near_tip)
         if lifted(scene, name, start_low):
             return True
         yield from hold(tr, 3, "regrasp_open", gripper=1.0)
@@ -317,34 +320,124 @@ def topple_nut(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float
     yaw = nearest_down(tr.ref.rot, closing_yaw(axis[:2]))  # the pads' broad faces push along the closing axis
     pad_z = 0.85 * info.across_flats + PAD_HALF  # pads touch only the top 15% of the standing nut
     start = pos - axis * (0.5 * info.thickness + 0.02)
-    end = pos + axis * max(0.02, 0.75 * info.across_flats)  # far enough that the top passes over the base edge
+    end = pos + axis * max(0.02, 1.0 * info.across_flats)  # far enough that the top passes over the base edge
     depth = pad_depth_for_width(0.0)
     tr.gripper = 0.0
     yield from move(tr, Pose.down([start[0], start[1], pad_z + depth + 0.08], yaw), speed=fast, phase="topple_approach")
     yield from move(tr, Pose.down([start[0], start[1], pad_z + depth], yaw), speed=slow, phase="topple_descend")
     yield from move(tr, Pose.down([end[0], end[1], pad_z + depth], yaw), speed=0.12, phase="topple_push")
     yield from move(tr, Pose.down([end[0], end[1], pad_z + depth + 0.08], yaw), speed=slow, phase="topple_up")
-    yield from hold(tr, 8, "topple_settle", gripper=1.0)
+    yield from hold(tr, 12, "topple_settle", gripper=1.0)
+
+
+def place_washer(scene: Scene, tr: Tracker, name: str, target_xy: np.ndarray, rest_z: float, *, fast: float,
+                 slow: float, guide_bolt: str | None = None) -> Iterator[Command]:
+    """A flat-held washer centred over `target_xy` and let go 3 mm above `rest_z`. With `guide_bolt` (a bolt
+    standing on its head) the washer is threaded over the tip and slid down the shank onto the head."""
+    local = _in_site(scene, name, tr)
+    hang = float(local["hang"])
+    yaw = yaw_of(tr.ref.rot)
+    goal = Pose.down(np.zeros(3), yaw)
+    site_xy = np.asarray(target_xy, dtype=float) - (goal.rot @ local["centre"])[:2]
+    carry_z = _carry_height(tr, hang)
+    hover = rest_z + 0.02
+    if guide_bolt is not None:
+        tip_z = float(scene.part_points(guide_bolt)["tip"][2])
+        carry_z = max(carry_z, tip_z + 0.04 + hang)
+        hover = tip_z + 0.008
+    yield from move(tr, Pose(np.array([*tr.ref.pos[:2], carry_z]), tr.ref.rot), speed=fast, phase="raise")
+    yield from move(tr, Pose.down([*site_xy, carry_z], yaw), speed=fast, phase="transfer")
+
+    def centre_on(z_bottom: float, phase: str):
+        for _ in range(3):
+            yield from hold(tr, 2, phase + "_settle")
+            want = np.asarray(target_xy, dtype=float)
+            if guide_bolt is not None:  # the shank axis at the washer's height
+                pts = scene.part_points(guide_bolt)
+                u = _unit(pts["tip"] - pts["under_head"])
+                k = (z_bottom - pts["under_head"][2]) / max(u[2], 0.2)
+                want = (pts["under_head"] + u * k)[:2]
+            err = want - scene.part_pose(name)[0][:2]
+            if float(np.linalg.norm(err)) < 0.0008:
+                return
+            site_xy[:] = site_xy + err
+            yield from move(tr, Pose.down([*site_xy, z_bottom + hang], yaw), speed=slow, phase=phase, tol=0.0015)
+
+    yield from move(tr, Pose.down([*site_xy, hover + hang], yaw), speed=slow, phase="washer_hover", tol=0.002)
+    yield from centre_on(hover, "washer_centre")
+    if guide_bolt is not None:
+        engaged = tip_z - 0.012
+        yield from move(tr, Pose.down([*site_xy, engaged + hang], yaw), speed=0.06, phase="washer_thread", tol=0.002)
+        yield from centre_on(engaged, "washer_recentre")
+    release = rest_z + 0.003
+    yield from move(tr, Pose.down([*site_xy, release + hang], yaw), speed=0.10, phase="washer_lower", tol=0.002)
+    yield from hold(tr, 6, "release", gripper=1.0)
+    up = max(release + 0.08, (tip_z + 0.03) if guide_bolt is not None else 0.0)
+    yield from move(tr, Pose.down([*site_xy, up + hang], yaw), speed=slow, phase="retreat")
+
+
+def stand_bolt_in_tray(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float) -> Iterator[Command]:
+    """A bolt held near its tip, turned head-down with the tool horizontal over the tray, set on its head."""
+    tray = scene.seat("tray")
+    local = _in_site(scene, name, tr)
+    u_local = _unit(local["tip"] - local["under_head"])
+    fyaw = scene.fixture_yaw()
+    approach = np.array([math.cos(fyaw), math.sin(fyaw), 0.0])  # tool body outboard of the tray
+    rot = _frame_from(u_local, np.array([0.0, 0.0, 1.0]), np.array([0.0, 0.0, 1.0]), approach)
+    target = np.array([*tray.xy, tray.floor_z + 0.004])  # the head's end face just above the floor
+    site = target - rot @ local["head"]
+    carry_z = _carry_height(tr, float(local["hang"]))
+    yield from move(tr, Pose(np.array([*tr.ref.pos[:2], carry_z]), tr.ref.rot), speed=fast, phase="raise")
+    above = site + np.array([0.0, 0.0, max(0.08, carry_z - site[2])]) - 0.04 * approach
+    yield from move(tr, Pose(above, rot), speed=fast, phase="transfer", turn_speed=2.5)
+    yield from hold(tr, 3, "transfer_settle")
+    local = _in_site(scene, name, tr)  # re-measure after the turn
+    u_local = _unit(local["tip"] - local["under_head"])
+    rot = _frame_from(u_local, np.array([0.0, 0.0, 1.0]), np.array([0.0, 0.0, 1.0]), approach)
+    site = target - rot @ local["head"]
+    yield from move(tr, Pose(site + [0, 0, 0.03], rot), speed=slow, phase="align", tol=0.003)
+    yield from move(tr, Pose(site, rot), speed=0.10, phase="lower", tol=0.002)
+    yield from hold(tr, 6, "release", gripper=1.0)
+    yield from move(tr, Pose(site - 0.07 * approach + [0, 0, 0.03], rot), speed=slow, phase="retreat")
+    yield from move_joints(tr, HOME_Q, phase="reorient", speed=1.0)
+
+
+def _goal_tuple(goal) -> tuple[str, str, str, str]:
+    if isinstance(goal, tuple):
+        return (*goal, "", "")[:4]
+    return goal.part, goal.seat, goal.on, goal.pose
 
 
 def goal_script(scene: Scene, tr: Tracker, goals, *, fast: float = 0.9, slow: float = 0.3,
                 attempts: int = 3) -> Iterator[Command]:
-    """Every goal in order: (part name, seat id) pairs."""
-    for name, seat_id in goals:
-        kind = scene.seat(seat_id).kind
+    """Every goal in order: engine Goal objects or (part, seat[, on, pose]) tuples."""
+    for goal in goals:
+        name, seat_id, on, pose = _goal_tuple(goal)
+        kind = scene.seat(seat_id).kind if seat_id else "on"
         shape = scene.part_info(name).shape
-        if kind == "hole_vertical" and shape == "bolt" and bolt_is_upright_or_leaning(scene, name):
+        standing = kind == "tray" and pose == "standing"
+        if shape == "bolt" and (kind == "hole_vertical" or standing) and bolt_is_upright_or_leaning(scene, name):
             yield from lay_down_bolt(scene, tr, name, fast=fast, slow=slow)
-        if shape == "nut" and nut_on_edge(scene, name):
-            yield from topple_nut(scene, tr, name, fast=fast, slow=slow)
+        for _ in range(2):  # a nut that rocked back onto its edge gets a second push
+            if shape == "nut" and nut_on_edge(scene, name):
+                yield from topple_nut(scene, tr, name, fast=fast, slow=slow)
         ok = yield from _pick_with_retries(scene, tr, name, fast=fast, slow=slow, attempts=attempts,
-                                           near_head=(kind == "hole_vertical" and shape == "bolt"))
+                                           near_head=(kind == "hole_vertical" and shape == "bolt"),
+                                           near_tip=standing)
         if not ok:
             continue
-        if kind == "tray":
+        if standing:
+            yield from stand_bolt_in_tray(scene, tr, name, fast=fast, slow=slow)
+        elif kind == "tray":
             yield from place_in_tray(scene, tr, name, fast=fast, slow=slow)
         elif kind == "hole_vertical" and shape == "bolt":
             yield from insert_bolt(scene, tr, name, seat_id, fast=fast, slow=slow)
+        elif kind == "hole_vertical" and shape == "washer":
+            seat = scene.seat(seat_id)
+            yield from place_washer(scene, tr, name, np.asarray(seat.xy), seat.top_z, fast=fast, slow=slow)
+        elif kind == "on" and shape == "washer":
+            under = scene.part_points(on)["under_head"]
+            yield from place_washer(scene, tr, name, under[:2], float(under[2]), fast=fast, slow=slow, guide_bolt=on)
         elif kind == "hex_pocket":
             yield from seat_nut(scene, tr, name, seat_id, fast=fast, slow=slow)
         else:

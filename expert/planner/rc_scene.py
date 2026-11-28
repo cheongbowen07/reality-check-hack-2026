@@ -63,7 +63,8 @@ class RcScene:
 
 def _start_kinds(env: tt.TabletopEnv, goals) -> str:
     kinds = []
-    for name, _ in goals:
+    for g in goals:
+        name = g.part
         info = env._parts[name].part
         _, rot = env.part_pose(name)
         if info.shape == "bolt":
@@ -96,7 +97,7 @@ def run_episode(task, seed: int, *, record: bool = False, env: tt.TabletopEnv | 
     obs = env.reset(seed)
     scene = RcScene(env)
     tracker = Tracker(Arm(env.model), obs.joint_pos, gripper=1.0)
-    goals = [(g.part, g.seat) for g in env.task.goals]
+    goals = list(env.task.goals)
     start = _start_kinds(env, goals)
     script = goal_script(scene, tracker, goals)
     steps, phases, result = [], [], None
@@ -115,7 +116,7 @@ def run_episode(task, seed: int, *, record: bool = False, env: tt.TabletopEnv | 
             break
     peaks = (result.limits or {}).get("safety_peaks", {})
     ev = env.evaluate()
-    out = {"task": task, "seed": seed, "start": start, "parts": [env._parts[n].part.part_id for n, _ in goals],
+    out = {"task": task, "seed": seed, "start": start, "parts": [env._parts[g.part].part.part_id for g in goals],
            "goals_met": [bool(g.met) for g in ev.goals], "violations": list(ev.violations), "success": bool(result.success),
            "steps": env.step_count, "score": round(float(result.score), 2), "last_phase": phases[-1],
            "phase_steps": {p: phases.count(p) for p in dict.fromkeys(phases)},

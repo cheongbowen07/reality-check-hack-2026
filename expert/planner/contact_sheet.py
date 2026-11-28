@@ -36,7 +36,7 @@ def main() -> None:
     env = tt.TabletopEnv(lookup(args.task))
     obs = env.reset(args.seed)
     tracker = Tracker(Arm(env.model), obs.joint_pos)
-    script = goal_script(RcScene(env), tracker, [(g.part, g.seat) for g in env.task.goals])
+    script = goal_script(RcScene(env), tracker, list(env.task.goals))
     frames = []
     for step in range(1, args.steps + 1):
         cmd = next(script)

@@ -134,6 +134,35 @@ def _specs() -> list[dict]:
                              [f"Place the washer flat over the {size} hole.", f"Put the washer over the {size} hole.",
                               f"Lay the washer on the {size} hole, centred.", f"Cover the {size} hole with the washer."],
                              NUT_CLUTTER))
+    # A bolt standing on its head in the tray (goal pose "standing").
+    for bolt in BOLTS:
+        spec = _single(f"var_{bolt[:8]}_tray_standing", bolt, "tray", OPEN, BOLT_POSES,
+                       ["Stand the bolt on its head in the tray.", "Put the bolt in the tray, standing on its head.",
+                        "Set the bolt upright on its head in the tray.", "Place the bolt head-down in the tray.",
+                        "Stand the bolt up in the tray, head down."], NUT_CLUTTER)
+        spec["goals"][0]["pose"] = "standing"
+        specs.append(spec)
+    # The washer around the shank of the M30 bolt standing on its head.
+    specs.append({
+        "task_id": "var_washer_on_bolt", "kind": "tabletop", "visibility": "hidden", "wire_id": "3",
+        "instructions": ["Put the washer on the bolt.", "Slide the washer over the bolt.",
+                         "Drop the washer onto the standing bolt.", "Thread the washer onto the bolt.",
+                         "Place the washer over the bolt so it rests on the head."],
+        "clutter": NUT_CLUTTER, "ordered": False,
+        "parts": [{"id": "bolt", "part": "bolt_m30x100", "spawn": _spawn(NEAR_T, pose={"standing": 1})},
+                  {"id": "washer", "part": "washer_m33", "spawn": _spawn(FAR_T)}],
+        "goals": [{"part": "washer", "on": "bolt"}]})
+    # The washer over the M30 hole, then the bolt through it into the hole.
+    specs.append({
+        "task_id": "var_bolt_through_washer", "kind": "tabletop", "visibility": "hidden", "wire_id": "3",
+        "instructions": ["Place the washer over the hole that fits the bolt, then insert the bolt through the washer.",
+                         "Put the washer on the bolt's hole and the bolt through it.",
+                         "Lay the washer over the matching hole, then seat the bolt through it.",
+                         "Insert the bolt through the washer into the hole that matches its size."],
+        "clutter": NUT_CLUTTER, "ordered": True,
+        "parts": [{"id": "bolt", "part": "bolt_m30x100", "spawn": _spawn(NEAR_T, pose={"lying": 7, "leaning": 3})},
+                  {"id": "washer", "part": "washer_m33", "spawn": _spawn(FAR_T)}],
+        "goals": [{"part": "washer", "seat": "bore_m30"}, {"part": "bolt", "seat": "bore_m30", "on": "washer"}]})
     return specs
 
 
