@@ -538,7 +538,7 @@ class Expert:
 
     def _pick(self, name: str, R: np.ndarray, centre: np.ndarray, width: float,
               depth: float = 0.016, approach: float = 0.07, floor: float = TABLE_CLEAR,
-              carry: float = 1.0, lift: float = 0.10) -> Iterator[JointDelta]:
+              carry: float = 1.0, lift: float = 0.10, close_gap: float | None = None) -> Iterator[JointDelta]:
         gap = min(0.125, width + 0.035)
         R = self._pick_orientation(centre, R, width, depth, floor, approach)
         p = self.grasp_tcp(centre, R, width, depth, floor=floor)
@@ -565,7 +565,7 @@ class Expert:
         yield from self._move(p, R, speed=0.12, fine=True)
         yield from self._settle()
         z0 = self.pose(name)[0][2]
-        yield from self._set_grip(0.0, steps=14)
+        yield from self._set_grip(0.0 if close_gap is None else cmd_for_gap(close_gap), steps=14)
         yield SYNC
         hook = getattr(self.env, "on_grasp", None)
         if hook is not None:
@@ -721,8 +721,10 @@ class Expert:
                 yield from self._topple_nut(goal.part, observe=False)
             else:
                 continue
-            toppled.append(goal.part)
-        if toppled:
+            found = yield from self._wrist_look(goal.part)
+            if not found:
+                toppled.append(goal.part)
+        if toppled:  # only what the wrist camera could not find costs a trip to HOME
             yield from self._reobserve(toppled)
         for goal in goals:
             yield from self._achieve(goal, *slots.get(goal.part, (0, 1)))
@@ -930,7 +932,9 @@ class Expert:
             # A rim grip creeps and the washer can pop out on the way down: let it go from the hover,
             # ~6 cm over the tray centre, without the final descent. It falls flat; the walls hold it.
             z = seat.floor_z + 0.06
-            yield from self._place(name, np.array([p_goal[0], p_goal[1], z]), Rp, above=0.0)
+            yield from self._place(name, np.array([p_goal[0], p_goal[1], z]), Rp, above=0.0,
+                                   release_gap=ww + 0.006)
+            yield from self._set_grip(1.0, steps=6)
         else:
             z = seat.floor_z + 0.5 * max(part.thickness, 0.004) + 0.012
             yield from self._place(name, np.array([p_goal[0], p_goal[1], z]), Rp)
@@ -978,8 +982,12 @@ class Expert:
         yield from self._pick(name, Rw, cw, ww, depth=0.004, floor=0.0015)
         _, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 2] * np.sign(Rp[2, 2]), UP)) @ Rp
-        z = seat.top_z + 0.5 * part.thickness + 0.004
-        yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05)
+        # Resting on the face (friction holds it), then open only enough to unclamp and lift the inner pad
+        # straight out: a full open swings the inner pad up on its four-bar arc and flings the washer.
+        z = seat.top_z + 0.5 * part.thickness + 0.001
+        yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
+                               release_gap=ww + 0.006, retreat=0.04)
+        yield from self._set_grip(1.0, steps=6)
 
     def _bolt_to_hole(self, name, seat, tilt: float = math.radians(15), toward_head: float = 0.0):
         part = self.part(name)
@@ -1016,7 +1024,10 @@ class Expert:
         pos, rot = self.pose(name)
         _, R0 = self.tcp()
         R = topdown(self.finger_choice(R0[:, 1], at=pos))
-        yield from self._pick(name, R, pos, part.outer_diameter, depth=0.008, floor=0.0015)
+        # pads low on the 5 mm ring and closed to just under its diameter: a full close lets the pads
+        # ride up and over the rim
+        yield from self._pick(name, R, pos, part.outer_diameter, depth=0.012, floor=0.0005,
+                              close_gap=part.outer_diameter - 0.003)
         pts = self.env.bolt_points(bolt)
         top = pts["tip"] if pts["tip"][2] > pts["head"][2] else pts["head"]
         _, Rp = self.pose(name)
@@ -1087,6 +1098,28 @@ class Expert:
                 break
         if observe:
             yield from self._reobserve([name])
+
+    def _wrist_look(self, name: str):
+        """After a topple, look down at where the part fell with the wrist camera from ~19 cm above,
+        instead of a long trip to HOME. True if the world now knows the part's pose."""
+        if getattr(self.env, "reobserve", None) is None:
+            return True  # privileged world: poses are exact
+        hook = getattr(self.env, "refine_part", None)
+        if hook is None:
+            return False
+        p, _ = self.pose(name)
+        _, R0 = self.tcp()
+        R = topdown(R0[:, 1]) if abs(R0[2, 2]) > 0.2 else topdown(np.array([0.0, 1.0, 0.0]))
+        try:
+            yield from self._move(np.array([p[0], p[1], 0.19]), R, speed=0.30)
+        except ExpertFail:
+            return False
+        yield from self._hold(3)
+        yield SYNC
+        try:
+            return bool(hook(name, max_dist=0.10))
+        except TypeError:
+            return bool(hook(name))
 
     def _reobserve(self, names):
         """Where did the part land? The simulator knows; a policy-side world looks again: the arm

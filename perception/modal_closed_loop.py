@@ -77,6 +77,19 @@ def run_task(task: str, seeds: str, perception: str, profile: str, room: str, or
     return eps
 
 
+@app.function(cpu=4.0, memory=12288, timeout=60 * 60, volumes={str(DATA): volume})
+def run_debug(task: str, seed: int, profile: str, oracle: bool, perception: str, name: str, every: int) -> str:
+    out = DATA / "debug" / name / f"{task}_{seed}_{profile}"
+    cmd = [sys.executable, "-m", "perception.debug_episode", "--task", task, "--seed", str(seed), "--profile", profile,
+           "--out", str(out), "--every", str(every), "--device", "cpu"]
+    cmd += ["--oracle"] if oracle else ["--perception", str(DATA / perception)]
+    res = subprocess.run(cmd, cwd="/root", capture_output=True, text=True)
+    volume.commit()
+    lines = [ln for ln in (res.stdout + res.stderr).splitlines() if ln.startswith(("{", "task ", "[rc-scripted]", "Trace", "  File"))
+             or "Error" in ln]
+    return "\n".join(lines[-40:])
+
+
 @app.function(cpu=1.0, memory=2048, timeout=600, volumes={str(DATA): volume})
 def save(name: str, lines: list[str]) -> None:
     (DATA / "eval").mkdir(exist_ok=True)
@@ -87,9 +100,15 @@ def save(name: str, lines: list[str]) -> None:
 @app.local_entrypoint()
 def main(tasks: str = "bolt_to_tray,bolt_and_nut_to_fixture", seeds: str = "7000-7007",
          perception: str = "export/kp-r34", profiles: str = "public", room: str = "", name: str = "cl",
-         containers: int = 30, oracle: bool = False) -> None:
+         containers: int = 30, oracle: bool = False, debug: str = "", every: int = 4) -> None:
     import collections
     import json
+
+    if debug:  # "task:seed:profile,..." -> per-step traces + frames on rc-perception:debug/<name>/
+        jobs = [(t, int(sd), pr, oracle, perception, name, every) for t, sd, pr in (x.split(":") for x in debug.split(","))]
+        for r in run_debug.starmap(jobs, order_outputs=False):
+            print(r, flush=True)
+        return
 
     if tasks == "all":
         sys.path.insert(0, str(REPO))

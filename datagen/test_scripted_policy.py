@@ -51,6 +51,16 @@ class Oracle:
             parts.append(SimpleNamespace(name=name, part_id=env._parts[name].part.part_id, position=pos, rotation=R))
         return SimpleNamespace(fixture=(fx, fy, fyaw), parts=parts)
 
+    def refine_part(self, images, proprio, part_id, prior_position, prior_rotation=None, max_dist=0.04):
+        env = self.env
+        names = [n for n in [tp.name for tp in env.task.parts] + list(env.active_clutter)
+                 if env._parts[n].part.part_id == part_id]
+        best = min(names, key=lambda n: np.linalg.norm(env.part_pose(n)[0][:2] - np.asarray(prior_position)[:2]),
+                   default=None)
+        if best is None or np.linalg.norm(env.part_pose(best)[0][:2] - np.asarray(prior_position)[:2]) > max_dist:
+            return None
+        return self._jitter(*env.part_pose(best))
+
     def estimate_part(self, images, proprio, part_id, prior):
         env = self.env
         names = [n for n in [tp.name for tp in env.task.parts] + list(env.active_clutter)

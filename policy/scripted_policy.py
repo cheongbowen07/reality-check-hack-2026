@@ -144,15 +144,15 @@ class RCScriptedPolicy(Policy):
         self.world.set_pose(name, est[0], est[1])
         return True
 
-    def _refine_part(self, name: str) -> bool:
-        """Wrist-camera look at a part from the pre-grasp hover; updates its pose if found."""
+    def _refine_part(self, name: str, max_dist: float = 0.04) -> bool:
+        """Wrist-camera look at a part (pre-grasp hover, or over a toppled part); updates its pose if found."""
         if self._last_obs is None:
             return False
         part = self.world._parts[name].part
         pos, R = self.world.part_pose(name)
         try:
             est = self.estimator.refine_part(self._images(self._last_obs), self._last_obs["proprio"],
-                                             part.part_id, pos, R)
+                                             part.part_id, pos, R, max_dist=max_dist)
         except Exception as exc:  # never let perception kill the plan
             print(f"[rc-scripted] refine_part failed: {exc}", flush=True)
             return False
