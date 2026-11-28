@@ -28,6 +28,7 @@ Publish a checkpoint as the submission weights (public HF model repo; adds token
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import threading
 import time
@@ -36,7 +37,7 @@ from pathlib import Path
 import modal
 
 LEROBOT_VERSION = "0.7.0"  # keep in step with the version in the team's local .venv
-GPU = "A100-80GB"  # pi0.5 is ~3.6B params; full fine-tuning in bf16 needs an 80 GB card
+GPU = os.environ.get("RC_TRAIN_GPU", "A100-80GB")  # e.g. RC_TRAIN_GPU=H100; pi0.5 is ~3.6B params; full fine-tuning in bf16 needs an 80 GB card
 TIMEOUT_S = 24 * 60 * 60  # Modal's maximum; the run resumes if it is cut off
 
 CKPT = Path("/ckpt")
