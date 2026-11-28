@@ -815,7 +815,16 @@ class Expert:
                 yield from self._hold(3)
                 yield SYNC
                 p0, R0 = self.pose(name)
-                if refine(name):
+                fresh = name in getattr(self, "_fresh_topple", set())
+                try:
+                    found = refine(name, max_dist=0.10) if fresh else refine(name)
+                except TypeError:
+                    found = refine(name)
+                if fresh:
+                    self._fresh_topple.discard(name)
+                    if not found:
+                        raise ExpertFail(f"lost track of {name} after putting it down")
+                if found:
                     p1, R1 = self.pose(name)
                     centre, R = _rigid_correct(centre, R, p0, R0, p1, R1, self.part(name).shape)
                     p = self.grasp_tcp(centre, R, width, depth, floor=floor)
@@ -1031,6 +1040,11 @@ class Expert:
                 if (yield from self._topple_nut(goal.part, observe=False)):
                     continue
             else:
+                continue
+            if os.environ.get("RC_TOPPLE_LOOK", "0") != "1" and getattr(self.env, "refine_part", None) is not None:
+                # no separate look from 19 cm: the pick's own hover look (wider search for a part that just
+                # fell) finds it on the way, saving the detour (~20-45 steps per topple)
+                self._fresh_topple = getattr(self, "_fresh_topple", set()) | {goal.part}
                 continue
             found = yield from self._wrist_look(goal.part)
             if not found:
