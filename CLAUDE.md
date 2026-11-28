@@ -132,11 +132,13 @@ Use `scripts/train_on_modal.py` (cross-platform Python; no .bat files). From the
 - Then: `python scripts/package_weights.py ckpt/<job> weights_out/<job> --upload <org>/<repo>` and the steps in `training/README.md`.
 - Training logs themselves (loss etc.) are in the Modal dashboard, app `rc-smolvla`, or `python -m modal app logs rc-smolvla`.
 
-## Repo status
+## Repo status (branch `stanley/sim-data`)
 - The repo root is the policy project (copied from `pack/reality-check-practice/starter/`): `manifest.json`, `policy/`, `rc_sdk/`, `scripts/selftest.py`.
-- Team plan: each member trains a baseline, then we pick the best and build on it. Stanley's baseline is **SmolVLA** (see `training/README.md`):
-  - `training/train_smolvla.py` + `training/rc_dataset.py`: `lerobot-train` (lerobot 0.7.0) with instruction-sentence remapping and the J6 fix; `training/modal_train.py` runs it on a Modal H100.
-  - `scripts/package_weights.py`: checkpoint -> `/weights` layout (`policy/` + `smolvlm/`) -> public HF repo.
-  - `policy/smolvla_policy.py` (`RCSmolVLAPolicy`): predicts absolute joint targets, converts to clamped deltas against a tracked commanded target, returns 16-action chunks.
-- `manifest.json` still points at the toy `policy.example:ExamplePolicy`; switch to `policy.smolvla_policy:RCSmolVLAPolicy` once weights exist.
-- `policy/smolvla_example.py` is the pack's original SmolVLA example, kept for reference.
+- **Primary entry: perception + scripted planner**, `manifest.json` -> `policy.scripted_policy:RCScriptedPolicy`. Weights layout `/weights/planner/` (from `scripts/export_planner_assets.py`) + `/weights/perception/`; HF `Stanleyhoo1/rc-scripted`.
+  - `policy/perception/`: scene estimator (keypoint net): step-0 fixture pose + parts (id, pose) from the 3 cameras, wrist-camera refinement. Training/data scripts in `perception/` (Modal).
+  - `policy/planner/instructions.py`: instruction -> goals parser (896/896 on all task pools); `policy/planner/world.py`: policy-side world model the expert plans on.
+  - `datagen/expert.py`: the scripted expert (IK on the sim's own robot model, grasp/place/topple strategies). Same code generates sim demos (privileged env) and runs inside the policy (estimated poses), with sync points, refinement hooks and recover/re-plan.
+  - Tests: `datagen/test_scripted_policy.py` (oracle poses, headless), `perception/test_closed_loop.py` (real perception, rendered + JPEG), `datagen/eval_expert.py`, `datagen/test_parser.py`.
+- **Sim demos**: `datagen/tasks.py` (26 hidden-style tasks + 2 public), `datagen/generate.py` + `datagen/modal_gen.py` (LeRobot v3 shards on Modal volume `rc-sim-data`), `datagen/modal_eval.py` (closed-loop evaluator for packaged policies on Modal).
+- **VLA fallbacks**: SmolVLA and pi0.5 via `training/train_vla.py` / `training/modal_train.py` (`--model`, `--sim --sim-path ...` merges real + sim with `training/rc_merge.py`); wrappers `policy/smolvla_policy.py`, `policy/pi05_policy.py`.
+- Local machine: WSL capped at 12 GB RAM; one rc_engine env costs ~1.2 GB. Keep heavy work on Modal; no `python` command (use the venvs in `~/.venvs/`).
