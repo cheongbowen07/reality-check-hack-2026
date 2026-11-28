@@ -1018,7 +1018,14 @@ class Expert:
         R_part = rot_axis(UP, yaw) @ Rp
         R_part = rot_axis(*_align(R_part[:, 2] * np.sign(R_part[2, 2]), UP)) @ R_part
         z = seat.floor_z + 0.5 * part.thickness + 0.003
-        yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05)
+        target = np.array([*seat.xy, z])
+        radial = np.array([*seat.xy, 0.0])
+        # The TCP tracks slightly outward while settling from the descent.
+        if np.linalg.norm(radial) > 1e-6:
+            target -= 0.0005 * unit(radial)
+        # The M24 pocket is close to the M30 bore; leave clearance for a seated bolt.
+        release_gap = part.across_flats + 0.012 if part.part_id == "nut_m24" else None
+        yield from self._place(name, target, R_part, above=0.05, release_gap=release_gap)
 
     def _washer_to_hole(self, name, seat):
         part = self.part(name)
