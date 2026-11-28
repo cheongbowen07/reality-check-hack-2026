@@ -34,7 +34,8 @@ from PIL import Image
 from rc_sdk.contract import CAMERA_VIEWS, MAX_JOINT_DELTA
 from rc_sdk.policy import Policy as _Base
 
-HOME_Q = np.array([-2.932028, -1.278959, -2.076159, -1.365526, 1.570474, 0.615173307])
+from .pi05_guard import HOME_Q, guard_chunk
+
 JOINT_LIMIT = np.array([6.28319, 6.28319, 2.792526803190927, 6.28319, 6.28319, 6.28319])
 # pi0.5 image slot -> our camera view. Keep in step with RENAME in scripts/modal_train_pi05.py.
 SLOT_VIEW = {"base_0_rgb": "left", "left_wrist_0_rgb": "wrist", "right_wrist_0_rgb": "right"}
@@ -56,7 +57,7 @@ def chunk_to_deltas(actions: np.ndarray, target: np.ndarray) -> tuple[list[dict[
         delta = np.clip(target + delta, -JOINT_LIMIT, JOINT_LIMIT) - target
         target = target + delta
         out.append({"type": "joint_delta", "values": [float(v) for v in delta],
-                    "gripper": float(np.clip(a[6], 0.0, 1.0))})
+                    "gripper": float(a[6])})
     return out, target
 
 
@@ -119,9 +120,11 @@ class Policy(_Base):
         a = torch.as_tensor(a).detach().float().cpu().numpy()
         # A checkpoint without a 7-dim action feature (stock pi05_base) returns all 32 padded dims.
         a = a.reshape(-1, a.shape[-1])[:CHUNK, :7]
-        if a.shape[1] != 7 or not np.isfinite(a).all():
-            raise ValueError(f"expected finite (N, 7) actions, got {a.shape}")
-        actions, self._target = chunk_to_deltas(a.astype(np.float64), self._target)
+        if not len(a) or a.shape[1] != 7 or not np.isfinite(a).all():
+            raise ValueError(f"expected nonempty finite (N, 7) actions, got {a.shape}")
+        guarded = guard_chunk(a.astype(np.float64), self._target, q)
+        # Deltas are always relative to the engine's running target, including the re-anchor step.
+        actions, self._target = chunk_to_deltas(guarded, self._target)
         out = actions[0] if len(actions) == 1 else {"type": "action_chunk", "actions": actions}
         self._memo = (ep, step, out)
         return out
