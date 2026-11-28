@@ -55,7 +55,7 @@ Base checkpoint: https://huggingface.co/lerobot/pi05_base (license: gemma), fine
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("ffmpeg", "git", "libgl1", "libglib2.0-0")
-    .pip_install(f"lerobot[pi,dataset]=={LEROBOT_VERSION}", "huggingface_hub[hf_transfer]")
+    .pip_install(f"lerobot[pi,dataset,training]=={LEROBOT_VERSION}", "huggingface_hub[hf_transfer]")
     .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "HF_HOME": "/ckpt/hf-cache", "TOKENIZERS_PARALLELISM": "false"})
 )
 app = modal.App("rc-train-pi05", image=image)
