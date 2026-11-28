@@ -1155,8 +1155,9 @@ class Expert:
         p_goal, _ = self._tray_target(goal, slot, slots)
         _, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 0], DOWN)) @ Rp
-        z = seat.floor_z + 0.5 * (part.length + part.head_height) + 0.006
-        yield from self._place(name, np.array([p_goal[0], p_goal[1], z]), R_part, above=0.05,
+        long_bolt = part.part_id == "bolt_m30x100"
+        z = seat.floor_z + 0.5 * (part.length + part.head_height) + (0.030 if long_bolt else 0.006)
+        yield from self._place(name, np.array([p_goal[0], p_goal[1], z]), R_part, above=0.04 if long_bolt else 0.05,
                                face_outward=True)
 
     def _washer_onto_bolt(self, name: str, bolt: str):
@@ -1180,7 +1181,7 @@ class Expert:
     # ------------------------------------------------------------------ regrasps
 
     def _drop_tilted(self, name: str, R_part, xy: np.ndarray, lowest_local, clear: float = 0.012,
-                     observe: bool = True):
+                     observe: bool = True, extra_clearance: float = 0.0):
         """Hold the part in orientation R_part over xy with its lowest point `clear` above the table,
         release (it falls over onto its side / flat), back off upward. `lowest_local(R_part)` gives
         how far the part reaches below its centre."""
@@ -1191,6 +1192,7 @@ class Expert:
         spots = xy if isinstance(xy, list) else [xy]
         chosen = None
         for xy in spots:  # the first spot where some candidate is reachable
+            near_fixture = extra_clearance and self.env.fixture_pose.distance(xy) < tip_for_gap(0.0) + 0.02
             out = np.array([xy[0] - self.env.fixture_pose.x, xy[1] - self.env.fixture_pose.y, 0.0])
             # Candidates: each given tilt, and each turned half a turn about vertical (same fall for the
             # part). Keep the reachable ones; prefer the gripper's body (camera, bracket) away from the fixture.
@@ -1203,6 +1205,9 @@ class Expert:
                     low = self.pad_lowest(p_t, R_t, 0.03)
                     if low < 0.006:
                         p_part[2] += 0.006 - low
+                    if near_fixture:
+                        p_part[2] += extra_clearance
+                    if low < 0.006 or near_fixture:
                         p_t = p_part - R_t @ o_in
                     ok1, room1 = self._wrist_ok(p_t, R_t)
                     ok2, _ = self._wrist_ok(p_t + UP * 0.05, R_t)
@@ -1456,7 +1461,8 @@ class Expert:
         def lowest(Rq, part=part):
             a = Rq[:, 2]
             return 0.5 * part.thickness * abs(a[2]) + part.across_flats / math.sqrt(3) * math.sqrt(max(0.0, 1 - a[2] ** 2))
-        yield from self._drop_tilted(name, R_part, self._drop_spots(name, start), lowest, observe=observe)
+        yield from self._drop_tilted(name, R_part, self._drop_spots(name, start), lowest, observe=observe,
+                                     extra_clearance=0.024)
 
 
 def _rigid_correct(centre, R, p0, R0, p1, R1, shape: str):
