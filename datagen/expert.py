@@ -631,6 +631,7 @@ class Expert:
             # The part is symmetric about the vertical, so the whole pose may spin about it. Try
             # headings for the tool, pointing back toward the robot first (the wrist then stays
             # well out, away from the elbow limit), and keep the first one IK can reach.
+            # (Choosing the heading by least wrist-3 turn saved steps but cost finishes: tried 28 Nov.)
             a = R_t[:, 2]
             if math.hypot(a[0], a[1]) > 0.1:
                 base = wrap(yaw_of(p_part) + math.pi - yaw_of(a))
@@ -1143,8 +1144,16 @@ class Expert:
                         p_t = p_part - R_t @ o_in
                     ok1, room1 = self._wrist_ok(p_t, R_t)
                     ok2, _ = self._wrist_ok(p_t + UP * 0.05, R_t)
-                    cands.append((ok1 and ok2, float(-R_t[:, 2] @ out), room1, Rc, p_part))
-            cands.sort(key=lambda c: (c[0], c[1], c[2]), reverse=True)
+                    # stanley-devin's agent: among reachable candidates with the body not facing the
+                    # fixture, the least wrist-3 turn (a ~pi J6 turn alone costs ~70 steps)
+                    j6 = 0.0
+                    if ok1 and ok2:
+                        q, _ = self.ik.solve(self.q, p_t, R_t, iters=200)
+                        j6 = abs(float(q[5]) - float(self.q[5]))
+                    outward = float(-R_t[:, 2] @ out)
+                    cands.append((ok1 and ok2, outward > -0.2, -j6, outward, room1, Rc, p_part))
+            cands.sort(key=lambda c: c[:5], reverse=True)
+            cands = [(c[0], c[3], c[4], c[5], c[6]) for c in cands]
             if cands[0][0]:
                 chosen = (xy, cands[0][3], cands[0][4])
                 break
