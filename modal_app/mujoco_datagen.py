@@ -35,7 +35,8 @@ app = modal.App("rc-mujoco-datagen")
 
 @app.function(image=image, cpu=4.0, memory=8192, timeout=4 * 3600, volumes={"/data": volume}, retries=1,
               max_containers=int(os.environ.get("RC_DATAGEN_MAX", "150")))  # workspace cap is 250 containers
-def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str, noise: float = 0.0) -> dict:
+def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str, noise: float = 0.0,
+                 action: str = "step") -> dict:
     import shutil
     import time
 
@@ -49,7 +50,7 @@ def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str, n
     if (dest / "meta" / "info.json").exists():
         return {"name": name, "skipped": "exists"}
     res = record(task_id, list(seeds), local, profile=profile, repo_id=f"local/{name}", noise=noise,
-                 log=lambda m: print(m, flush=True))
+                 action=action, log=lambda m: print(m, flush=True))
     if dest.exists():
         shutil.rmtree(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -135,7 +136,8 @@ def plan(kind: str) -> list[tuple]:
 
 
 @app.local_entrypoint()
-def main(plan_name: str = "smoke", run: str = "smoke1", poses: bool = False, real: bool = False):
+def main(plan_name: str = "smoke", run: str = "smoke1", poses: bool = False, real: bool = False,
+         action: str = "step"):
     if real:  # modal run modal_app/mujoco_datagen.py --real
         print(json.dumps(prepare_real.remote()), flush=True)
         return
@@ -146,7 +148,8 @@ def main(plan_name: str = "smoke", run: str = "smoke1", poses: bool = False, rea
             print(json.dumps(res if not isinstance(res, Exception) else {"error": repr(res)[:300]}), flush=True)
         return
     jobs = plan(plan_name)
-    args = [(t, seeds, prof, run, f"{t}__{seeds[0]}_{seeds[-1]}__{prof}" + (f"__n{noise:g}" if noise else ""), noise)
+    args = [(t, seeds, prof, run, f"{t}__{seeds[0]}_{seeds[-1]}__{prof}" +
+             (f"__n{noise:g}" if noise else "") + ("__tgt" if action == "target" else ""), noise, action)
             for t, seeds, prof, noise in jobs]
     print(f"{len(args)} shards, {sum(len(a[1]) for a in args)} seeds", flush=True)
     results = []
