@@ -18,6 +18,11 @@ import modal
 REPO = Path(__file__).resolve().parents[1]
 PACK_ENGINE = Path(os.environ.get("RC_PACK_ENGINE", REPO / "reality-check-contestant-pack/reality-check-practice/engine"))
 IGNORE = ["**/__pycache__", "**/*.pyc"]
+# The planner respects the always-on protective stop of bundle a4979fcf; an older engine has no SafetyBox.
+if "class SafetyBox" not in (PACK_ENGINE / "rc_engine" / "arm_limits.py").read_text():
+    raise SystemExit(f"{PACK_ENGINE} predates the protective stop: point RC_PACK_ENGINE at the a4979fcf bundle's engine")
+# Below 30/40 planner successes on seeds 0-39 with that engine: not worth the containers.
+DROP = {"var_bolt_m30_tray_standing"}
 
 image = (
     modal.Image.debian_slim(python_version="3.11")
@@ -113,7 +118,7 @@ def list_variants() -> list:
 def plan(kind: str) -> list[tuple]:
     """(task, seeds, profile, noise) per shard. Seeds start at 10000: 0-199 stay our evaluation seeds.
     `noisy` (run v2): new seeds from 20000, every shard with DART noise 0.006, half of them wide."""
-    variants = list_variants.remote()
+    variants = [v for v in list_variants.remote() if v not in DROP]
     public = ["bolt_to_tray", "bolt_and_nut_to_fixture"]
     if kind == "smoke":
         return [("bolt_to_tray", [10000, 10001], "public", 0.0), ("var_bolt_m24_nut_m36_fixture", [10000], "wide", 0.0)]
