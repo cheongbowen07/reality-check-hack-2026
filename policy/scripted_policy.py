@@ -44,27 +44,47 @@ def part_size(part_id: str) -> int:
 
 
 # Public tasks arrive with their real task_id, and their main parts are fixed by the task definition
-# (pack engine assets/tasks/*.json). Sizes the task never uses are mapped to the size it does use: in sim the
-# estimator already gets these right (this never fires), but on the real cell printed parts read one size too
-# big (real M30 nuts as M36, M24 bolts as M30: real-dataset replay), which would send the nut to the wrong
-# pocket in a real-arm run of the public fixture task. Hidden tasks (task_id "1".."4") are untouched.
-_TASK_SIZE_PRIOR = {
-    "bolt_and_nut_to_fixture": {"nut_m36": "nut_m30", "bolt_m30x100": "bolt_m24x70"},
-}
+# (pack engine assets/tasks/*.json). On the real cell the estimator reads printed parts one size too big
+# (real-dataset replay: M30 nuts as M36, M24 bolts as M30, possibly M16 as M24), which would send the nut
+# to the wrong pocket or pick the wrong bolt in a real-arm run of the public fixture task. That task always
+# has exactly two main bolts (M16 + M24) and one main nut (M30), and its clutter is only small nuts/washers,
+# so sizes are assigned by RANK: the smaller-reading bolt is the M16, the larger the M24 (head-tip length
+# breaks a tie), and every nut reading M24 or bigger is the M30. In sim the reads are right, so this assigns
+# the same ids and never changes anything. Hidden tasks (task_id "1".."4") are untouched.
+_FIXTURE_TASK = "bolt_and_nut_to_fixture"
+
+
+def _set_id(p, new: str, task_id: str) -> None:
+    if p.part_id == new:
+        return
+    print(f"[rc-scripted] task {task_id}: {p.name} read as {p.part_id} -> {new} (task part set)", flush=True)
+    p.part_id = new
+    if hasattr(p, "size"):
+        p.size = int(new.split("_")[1][1:3])
+
+
+def _bolt_length(p) -> float:
+    head, tip = getattr(p, "head", None), getattr(p, "tip", None)
+    if head is None or tip is None:
+        return 0.0
+    return float(np.linalg.norm(np.asarray(head, float) - np.asarray(tip, float)))
 
 
 def _apply_task_size_prior(parts, task_id: str) -> None:
-    remap = _TASK_SIZE_PRIOR.get(task_id)
-    if not remap:
+    if task_id != _FIXTURE_TASK:
         return
+    bolts = [p for p in parts if p.part_id.startswith("bolt")]
+    if len(bolts) == 2:
+        small, large = sorted(bolts, key=lambda p: (part_size(p.part_id), _bolt_length(p)))
+        _set_id(small, "bolt_m16x50", task_id)
+        _set_id(large, "bolt_m24x70", task_id)
+    else:
+        for p in bolts:  # one bolt seen: at least undo the one-size-up read the task cannot have
+            if p.part_id == "bolt_m30x100":
+                _set_id(p, "bolt_m24x70", task_id)
     for p in parts:
-        new = remap.get(p.part_id)
-        if new is not None:
-            print(f"[rc-scripted] task {task_id}: {p.name} read as {p.part_id}, which the task never uses -> {new}",
-                  flush=True)
-            p.part_id = new
-            if hasattr(p, "size"):
-                p.size = int(new.split("_")[1][1:3])
+        if p.part_id in ("nut_m24", "nut_m36"):
+            _set_id(p, "nut_m30", task_id)
 
 
 class RCScriptedPolicy(Policy):
