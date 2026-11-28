@@ -50,7 +50,7 @@ SYNC = Sync()
 
 DT = 0.05
 STEP_CLAMP = 0.05
-STEP_LIMIT = 0.045  # what we plan for, below the engine's clamp
+STEP_LIMIT = float(os.environ.get("RC_STEP_LIMIT", "0.045"))  # what we plan for, below the engine's clamp
 DOWN = np.array([0.0, 0.0, -1.0])
 UP = np.array([0.0, 0.0, 1.0])
 QUICK_GRASP_PARTS = ("bolt_m24x70", "bolt_m30x100", "nut_m24", "nut_m30", "nut_m36")
@@ -69,8 +69,8 @@ BOX_BODIES = ("shoulder_link", "upper_arm_link", "forearm_link", "wrist_1_link",
 BOX_MARGIN = 0.025
 BOX = {"x": (-0.50 + BOX_MARGIN, 0.95 - BOX_MARGIN), "y": (-0.60 + BOX_MARGIN, 0.45 - BOX_MARGIN),
        "z_min": -0.20 + BOX_MARGIN}
-FLANGE_SPEED = 0.48  # m/s we plan for; the stop is at 0.6 (free-motion tracking is within a few %)
-TRANSIT_FLANGE_SPEED = 0.445  # m/s cap for retimed transits (matches SafetyLimits 0.45, keeps sim peak < 0.50)
+FLANGE_SPEED = float(os.environ.get("RC_FLANGE_SPEED", "0.48"))  # m/s we plan for; the stop is at 0.6 (free-motion tracking is within a few %)
+TRANSIT_FLANGE_SPEED = float(os.environ.get("RC_TRANSIT_SPEED", "0.445"))  # m/s cap for retimed transits (matches SafetyLimits 0.45, keeps sim peak < 0.50)
 
 # Gripper command -> inner pad gap and how far the pad tips / pad tops sit below the TCP along the
 # approach (measured on the sim's 2F-140; the four-bar pushes the pads out as they close).
@@ -902,7 +902,8 @@ class Expert:
                     yield from self._set_grip(c0 + (target - c0) * i / ramp, steps=1)
                 yield from self._set_grip(target, steps=8)
             else:
-                yield from self._set_grip(target, steps=9 if quick else 14)
+                yield from self._set_grip(target, steps=int(os.environ.get("RC_CLOSE_QUICK", "9")) if quick
+                                          else int(os.environ.get("RC_CLOSE_STEPS", "14")))
             yield SYNC
             if attempt + 1 < attempts and opening is not None and opening() < 0.15:
                 continue
@@ -913,7 +914,7 @@ class Expert:
         self._held = (name, np.array(centre[:2], float))
         self.carry = carry
         yield from self._move(p + UP * lift, R, speed=0.25 if quick else 0.15, fine=True)
-        yield from self._hold(3)
+        yield from self._hold(int(os.environ.get("RC_LIFT_HOLD", "3")))
         yield SYNC
         check = getattr(self.env, "grasp_ok", None)
         if check is not None:
@@ -1034,7 +1035,7 @@ class Expert:
         if settle:
             yield from self._settle(max_steps=12)
         gap = release_gap if release_gap is not None else 0.125
-        yield from self._set_grip(cmd_for_gap(gap), steps=int(self._v(10, 6)))
+        yield from self._set_grip(cmd_for_gap(gap), steps=int(self._v(10, int(os.environ.get("RC_RELEASE_STEPS", "6")))))
         hook = getattr(self.env, "on_release", None)
         if hook is not None:
             hook(name, p_part, R_part)  # where the part should now be
