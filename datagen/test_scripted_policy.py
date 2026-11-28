@@ -1,0 +1,130 @@
+"""Closed-loop test of policy/scripted_policy.py in the simulator with an ORACLE scene estimator
+(ground-truth poses from the engine), i.e. the planner-in-policy path with perfect perception.
+
+    PYTHONPATH=pack/reality-check-practice/engine:.:rc_sdk RC_WEIGHTS_DIR=weights_out \
+        ~/.venvs/rc-engine/bin/python -m datagen.test_scripted_policy --tasks bolt_to_tray --seeds 0-9
+
+Needs weights_out/planner/ (scripts/export_planner_assets.py). Headless (the oracle ignores images).
+`--noise MM` adds Gaussian position noise (and DEG yaw noise) to the oracle to see how much
+perception error the planner tolerates.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import math
+import time
+from types import SimpleNamespace
+
+import numpy as np
+
+
+class Oracle:
+    def __init__(self, env, noise_mm: float = 0.0, noise_deg: float = 0.0, seed: int = 0) -> None:
+        self.env = env
+        self.noise = noise_mm / 1000.0
+        self.noise_yaw = math.radians(noise_deg)
+        self.rng = np.random.default_rng(seed)
+
+    def _jitter(self, pos, R):
+        pos = np.array(pos, float)
+        if self.noise:
+            pos[:2] += self.rng.normal(0, self.noise, 2)
+        if self.noise_yaw:
+            a = self.rng.normal(0, self.noise_yaw)
+            c, s = math.cos(a), math.sin(a)
+            R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) @ R
+        return pos, R
+
+    def estimate(self, images, proprio, obs):
+        env = self.env
+        fp = env.fixture_pose
+        fx, fy = fp.x, fp.y
+        fyaw = fp.yaw
+        if self.noise:
+            fx, fy = fx + self.rng.normal(0, self.noise), fy + self.rng.normal(0, self.noise)
+        if self.noise_yaw:
+            fyaw += self.rng.normal(0, self.noise_yaw)
+        parts = []
+        for name in [tp.name for tp in env.task.parts] + list(env.active_clutter):
+            pos, R = self._jitter(*env.part_pose(name))
+            parts.append(SimpleNamespace(name=name, part_id=env._parts[name].part.part_id, position=pos, rotation=R))
+        return SimpleNamespace(fixture=(fx, fy, fyaw), parts=parts)
+
+    def estimate_part(self, images, proprio, part_id, prior):
+        env = self.env
+        names = [n for n in [tp.name for tp in env.task.parts] + list(env.active_clutter)
+                 if env._parts[n].part.part_id == part_id]
+        if not names:
+            return None
+        name = min(names, key=lambda n: np.linalg.norm(env.part_pose(n)[0][:2] - np.asarray(prior)[:2]))
+        return self._jitter(*env.part_pose(name))
+
+
+def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> dict:
+    from datagen.expert import JointDelta
+    raw = env.reset(seed, {"profile": "public"})
+    step, success, score = 0, False, 0.0
+    t_policy = 0.0
+    while step < max_steps:
+        obs = {"episode_id": f"{task_id}-{seed}", "step": step, "task_id": task_id,
+               "instruction": env.episode.instruction, "images": {},
+               "proprio": {"joint_pos": list(raw.joint_pos), "joint_vel": list(raw.joint_vel),
+                           "gripper": float(raw.gripper)}}
+        t0 = time.perf_counter()
+        out = policy.act(obs)
+        t_policy += time.perf_counter() - t0
+        acts = out["actions"] if out["type"] == "action_chunk" else [out]
+        done = False
+        for a in acts:
+            res = env.step(JointDelta(tuple(a["values"]), a["gripper"]))
+            raw = res.obs
+            step += 1
+            if res.done or step >= max_steps:
+                success, score, done = bool(res.success), float(res.score), True
+                break
+        if done:
+            break
+    return {"seed": seed, "success": success, "score": score, "steps": step, "policy_s": round(t_policy, 2),
+            "reason": policy.expert.reason}
+
+
+def main() -> None:
+    from rc_engine.tasks.tabletop import TabletopEnv
+    from datagen.eval_expert import parse_seeds
+    from policy.scripted_policy import RCScriptedPolicy
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tasks", default="bolt_to_tray,bolt_and_nut_to_fixture")
+    ap.add_argument("--seeds", default="0-9")
+    ap.add_argument("--noise", type=float, default=0.0, help="oracle position noise, mm (std)")
+    ap.add_argument("--noise-deg", type=float, default=0.0, help="oracle yaw noise, degrees (std)")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+    catalog = {}
+    try:
+        from datagen.tasks import task_catalog
+        catalog = task_catalog()
+    except Exception:
+        pass
+    for task_id in args.tasks.split(","):
+        env = TabletopEnv(catalog.get(task_id, task_id))
+        env.render = False
+        pol = RCScriptedPolicy()
+        pol.estimator = Oracle(env, args.noise, args.noise_deg)
+        pol.load()
+        res = [run_episode(env, pol, task_id, s) for s in parse_seeds(args.seeds)]
+        ok = [r for r in res if r["success"]]
+        print(f"{task_id}: {len(ok)}/{len(res)} success, mean score {np.mean([r['score'] for r in res]):.1f}, "
+              f"mean steps {np.mean([r['steps'] for r in ok]) if ok else 0:.0f}, "
+              f"policy time/ep {np.mean([r['policy_s'] for r in res]):.2f}s", flush=True)
+        for reason, n in collections.Counter(r["reason"] for r in res if not r["success"]).most_common():
+            print(f"    {n} x {reason or 'no success'}")
+        if args.verbose:
+            for r in res:
+                print("   ", r)
+        env.close()
+
+
+if __name__ == "__main__":
+    main()

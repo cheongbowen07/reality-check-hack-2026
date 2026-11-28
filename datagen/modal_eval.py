@@ -42,6 +42,10 @@ Commands (repo root, Modal client venv):
     ~/.venvs/rc-modal/bin/python -m modal volume get rc-smolvla-runs _evals/<name>/results.json .
 
 Seeds are --seed-start + i (default 900000, away from the practice seeds and the datagen seeds at 100000+).
+GPU: --gpu T4 (default; SmolVLA ~0.45 s per /act call on it) or L4 / A10G / L40S. The judge's RTX PRO 6000
+is much faster, so policy_s here overstates the judged /act time. An L4 request once sat queued for
+30+ min while T4s started at once; the workspace also caps concurrent GPUs (~10-12), so evals queue
+behind big datagen runs.
 """
 
 from __future__ import annotations
@@ -260,7 +264,7 @@ def _play(env, policy, task: str, seed: int, options: dict, max_steps: int, enfo
     return rec
 
 
-@app.function(gpu="L4", cpu=4.0, memory=32768, timeout=6 * 60 * 60, volumes={str(RUNS): runs})
+@app.function(gpu="T4", cpu=4.0, memory=32768, timeout=6 * 60 * 60, volumes={str(RUNS): runs})
 def eval_chunk(cfg: dict, jobs: list[dict]) -> list[dict]:
     """Load the policy once, play `jobs` ([{task, seed, video}]) and return one record per episode."""
     import importlib
@@ -367,7 +371,7 @@ def main(
     seed_start: int = SEED_START,
     max_steps: int = MAX_STEPS,
     workers: int = 2,
-    gpu: str = "L4",
+    gpu: str = "T4",
     profile: str = "public",
     room: str = "",
     chunk: int = 0,

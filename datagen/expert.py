@@ -27,7 +27,23 @@ from typing import Iterator
 import mujoco
 import numpy as np
 
-from rc_engine.schema import JointDelta
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class JointDelta:
+    """Same fields as rc_engine.schema.JointDelta (the engine reads them by name), so the expert runs
+    without the engine (inside the judged policy, where rc_engine is not installed)."""
+    values: tuple
+    gripper: float
+
+
+class Sync:
+    """Yielded where the expert needs a fresh observation before going on. The data generator skips
+    these; a policy ends its action chunk there so the next call brings new proprio/images."""
+
+
+SYNC = Sync()
 
 DT = 0.05
 STEP_CLAMP = 0.05
@@ -206,11 +222,15 @@ class Expert:
             self.speed = self.base_speed * float(self.rng.uniform(0.85, 1.25))
         self._gen = self._script()
 
-    def act(self) -> JointDelta | None:
+    def act(self, sync: bool = False) -> JointDelta | Sync | None:
+        """Next action; None when finished. With sync=True, Sync markers are returned too."""
         if self.done:
             return None
         try:
-            return next(self._gen)
+            while True:
+                item = next(self._gen)
+                if sync or not isinstance(item, Sync):
+                    return item
         except StopIteration:
             self.done = True
         except ExpertFail as exc:
@@ -230,7 +250,9 @@ class Expert:
 
     def _settle(self, tol: float = 0.004, max_steps: int = 25) -> Iterator[JointDelta]:
         d = self.env.data
-        for _ in range(max_steps):
+        for i in range(max_steps):
+            if i % 4 == 0:
+                yield SYNC
             if np.abs(d.qpos[:6] - self.q).max() < tol and np.abs(d.qvel[:6]).max() < 0.05:
                 return
             yield self._cmd(self.q)
@@ -270,6 +292,14 @@ class Expert:
             for k in range(1, sub + 1):
                 yield self._cmd(prev + (q - prev) * k / sub)
             prev = q
+
+    def _move_joints(self, q_goal: np.ndarray, peak: float = 0.035) -> Iterator[JointDelta]:
+        """Joint-space move with min-jerk timing (no IK; used to go home)."""
+        q0 = self.q.copy()
+        span = float(np.abs(q_goal - q0).max())
+        n = max(2, int(math.ceil(1.9 * span / peak)))
+        for i in range(1, n + 1):
+            yield self._cmd(q0 + (q_goal - q0) * min_jerk(i / n))
 
     def _hover_noise(self) -> np.ndarray:
         n = self.rng.normal(0.0, [0.012, 0.012, 0.010])
@@ -332,20 +362,39 @@ class Expert:
             yield from self._move(pre, R, speed=0.10, fine=True)
         else:
             yield from self._transit(pre, R)
+        refine = getattr(self.env, "refine_part", None)
+        if refine is not None:  # look again from just above with the wrist camera
+            yield from self._hold(3)
+            yield SYNC
+            p0, R0 = self.pose(name)
+            if refine(name):
+                p1, R1 = self.pose(name)
+                centre, R = _rigid_correct(centre, R, p0, R0, p1, R1, self.part(name).shape)
+                p = self.grasp_tcp(centre, R, width, depth, floor=floor)
+                yield from self._move(p - R[:, 2] * approach, R, speed=0.10, fine=True)
         yield from self._set_grip(cmd_for_gap(gap), steps=2)
         yield from self._move(p, R, speed=0.12, fine=True)
         yield from self._settle()
         z0 = self.pose(name)[0][2]
         yield from self._set_grip(0.0, steps=14)
+        yield SYNC
+        hook = getattr(self.env, "on_grasp", None)
+        if hook is not None:
+            hook(name, width)  # a policy-side world attaches its pose estimate to the gripper
         self.carry = carry
         yield from self._move(p + UP * 0.10, R, speed=0.15, fine=True)
         yield from self._hold(3)
-        if self.pose(name)[0][2] - z0 < 0.06:
+        yield SYNC
+        check = getattr(self.env, "grasp_ok", None)
+        if check is not None:
+            if not check(name, width):
+                raise ExpertFail(f"grasp of {name} missed")
+        elif self.pose(name)[0][2] - z0 < 0.06:
             raise ExpertFail(f"grasp of {name} slipped")
 
     def _place(self, name: str, p_part: np.ndarray, R_part: np.ndarray, above: float = 0.06,
                release_gap: float | None = None, retreat: float = 0.08,
-               face_outward: bool = False) -> Iterator[JointDelta]:
+               face_outward: bool = False, on_fixture: bool = True) -> Iterator[JointDelta]:
         """Move so the held part reaches (p_part, R_part), release, back off along the approach."""
         p_tcp, R_tcp = self.tcp()
         pp, Rp = self.pose(name)
@@ -379,10 +428,29 @@ class Expert:
             yield from self._move(hover, R_t, speed=0.10, fine=True)
         else:
             yield from self._transit(hover, R_t)
+        refine = getattr(self.env, "refine_fixture", None)
+        if refine is not None and on_fixture:  # look at the seat from just above, correct the target
+            yield from self._hold(3)
+            yield SYNC
+            res = refine()
+            if res:
+                (fx0, fy0, fyaw0), (fx1, fy1, fyaw1) = res
+                dyaw = float(np.clip(wrap(fyaw1 - fyaw0), -0.35, 0.35))
+                Rz = rot_axis(UP, dyaw)
+                off = np.array([p_part[0] - fx0, p_part[1] - fy0, 0.0])
+                shift = Rz @ off - off + np.array([fx1 - fx0, fy1 - fy0, 0.0])
+                if np.linalg.norm(shift) < 0.03:
+                    p_part, R_part = p_part + shift, Rz @ R_part
+                    R_t = R_part @ R_in.T
+                    p_t = p_part - R_t @ o_in
+                    yield from self._move(p_t + UP * above, R_t, speed=0.10, fine=True)
         yield from self._move(p_t, R_t, speed=0.08, fine=True)
         yield from self._settle(max_steps=12)
         gap = release_gap if release_gap is not None else 0.125
         yield from self._set_grip(cmd_for_gap(gap), steps=10)
+        hook = getattr(self.env, "on_release", None)
+        if hook is not None:
+            hook(name, p_part, R_part)  # where the part should now be
         self.carry = 1.0
         yield from self._move(p_t - R_t[:, 2] * retreat, R_t, speed=0.12, fine=True)
 
@@ -653,7 +721,7 @@ class Expert:
         _, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 2] * np.sign(Rp[2, 2]), UP)) @ Rp
         z = top[2] + 0.5 * part.thickness + 0.008
-        yield from self._place(name, np.array([top[0], top[1], z]), R_part, above=0.04)
+        yield from self._place(name, np.array([top[0], top[1], z]), R_part, above=0.04, on_fixture=False)
 
     # ------------------------------------------------------------------ regrasps
 
@@ -672,10 +740,27 @@ class Expert:
         low = self.pad_lowest(p_t, R_t, 0.03)
         if low < 0.006:
             p_part[2] += 0.006 - low
-        yield from self._place(name, p_part, R_part, above=0.05, retreat=0.06)
+        yield from self._place(name, p_part, R_part, above=0.05, retreat=0.06, on_fixture=False)
         p, R = self.tcp()
         yield from self._move(np.array([p[0], p[1], max(p[2], 0.20)]), R, speed=0.25)
         yield from self._hold(10)
+        yield from self._reobserve(name)
+
+    def _reobserve(self, name: str):
+        """Where did the part land? The simulator knows; a policy-side world looks again: the arm
+        goes to its home pose (out of the side cameras' way), then the world re-estimates the part."""
+        hook = getattr(self.env, "reobserve", None)
+        if hook is None:
+            return
+        home = getattr(self.env, "home_q", None)
+        if home is not None:
+            p, R = self.tcp()
+            yield from self._move(np.array([p[0], p[1], max(p[2], 0.22)]), R, speed=0.2)
+            yield from self._move_joints(np.asarray(home, float))
+        yield from self._hold(4)
+        yield SYNC
+        if not hook(name):
+            raise ExpertFail(f"lost track of {name} after putting it down")
 
     def _topple_bolt(self, name: str):
         """A bolt on its head (standing or leaning): grasp low on the shank, tilt it 60 degrees and let
@@ -723,6 +808,27 @@ class Expert:
             a = Rq[:, 2]
             return 0.5 * part.thickness * abs(a[2]) + part.across_flats / math.sqrt(3) * math.sqrt(max(0.0, 1 - a[2] ** 2))
         yield from self._drop_tilted(name, R_part, start, lowest)
+
+
+def _rigid_correct(centre, R, p0, R0, p1, R1, shape: str):
+    """Move a planned grasp (centre, R) with the part from pose (p0, R0) to its refined pose
+    (p1, R1): a translation (<= 3 cm) and a yaw about vertical (<= 20 deg) from the part's main axis."""
+    d = np.asarray(p1, float) - np.asarray(p0, float)
+    if np.linalg.norm(d[:2]) > 0.03:
+        return centre, R
+    dyaw = 0.0
+    if shape in ("bolt", "nut"):
+        a0, a1 = R0[:, 0], R1[:, 0]
+        if math.hypot(a0[0], a0[1]) > 0.3 and math.hypot(a1[0], a1[1]) > 0.3:
+            dyaw = wrap(yaw_of(a1) - yaw_of(a0))
+            period = math.pi / 3 if shape == "nut" else math.pi
+            dyaw = (dyaw + period / 2) % period - period / 2
+            if abs(dyaw) > math.radians(20):
+                dyaw = 0.0
+    Rz = rot_axis(UP, dyaw)
+    c = np.asarray(centre, float)
+    new_c = Rz @ (c - p0) + p0 + np.array([d[0], d[1], d[2]])
+    return new_c, Rz @ R
 
 
 def _align(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, float]:

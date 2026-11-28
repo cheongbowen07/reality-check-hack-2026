@@ -99,12 +99,19 @@ def resolve(sim_root: Path, sim_path: str, out_base: Path) -> Path:
         found = find_datasets(sim_root / "datasets") if (sim_root / "datasets").is_dir() else find_datasets(sim_root)
         raise SystemExit("[rc_merge] pass --sim-path (a dataset folder in the sim volume). Datasets found:\n  "
                          + "\n  ".join(str(f.relative_to(sim_root)) for f in found))
-    dirs = [sim_root / p for p in paths]
-    for d in dirs:
-        if not (d / "meta" / "info.json").is_file():
-            found = find_datasets(d) if d.is_dir() else []
-            raise SystemExit(f"[rc_merge] {d} is not a LeRobot dataset (no meta/info.json). Datasets below it:\n  "
-                             + ("\n  ".join(str(f.relative_to(sim_root)) for f in found) or "(none)"))
+    dirs: list[Path] = []
+    for p in paths:
+        d = sim_root / p
+        if (d / "meta" / "info.json").is_file():
+            dirs.append(d)
+            continue
+        # A folder of datasets (e.g. runs/sim-v2/shards): use every finished dataset below it.
+        found = find_datasets(d) if d.is_dir() else []
+        found = [f for f in found if (f / "datagen_summary.json").is_file() or not (f.parent.name == "shards")]
+        if not found:
+            raise SystemExit(f"[rc_merge] {d} is not a LeRobot dataset and has none below it (no meta/info.json)")
+        print(f"[rc_merge] {p}: {len(found)} datasets below it", flush=True)
+        dirs += found
     with_real = [d for d in dirs if contains_real(d)]
     if with_real:
         if len(dirs) > 1:

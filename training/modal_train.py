@@ -62,7 +62,7 @@ ENTRY_POINTS = {
 }
 
 
-@app.function(gpu=GPU, timeout=12 * 60 * 60, cpu=8, memory=98304, volumes=BASE_VOLUMES)
+@app.function(gpu=GPU, timeout=12 * 60 * 60, cpu=16, memory=131072, volumes=BASE_VOLUMES)
 def train(job_name: str, steps: int, batch_size: int, save_freq: int, extra: str,
           model: str = "smolvla", sim: bool = False, sim_path: str = "") -> None:
     import subprocess

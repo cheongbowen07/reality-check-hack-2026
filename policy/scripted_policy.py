@@ -1,0 +1,133 @@
+"""Perception + scripted planner policy.
+
+manifest.json entry point: "policy.scripted_policy:RCScriptedPolicy"
+
+At step 0 the scene estimator (policy/perception, weights in /weights/perception) turns the three
+camera images into a fixture pose and a list of parts with poses; the instruction parser
+(policy/planner/instructions.py) turns the instruction into goals over those parts; the same
+scripted expert that generated our training demos (datagen/expert.py) then plans the grasps and
+placements on a policy-side world model (policy/planner/world.py) and emits 20 Hz joint deltas,
+returned as action chunks that end early wherever the plan needs a fresh observation.
+
+/weights layout it expects:
+    planner/      robot.mjb, fixture_v3.json, kit.json, cell.json (scripts/export_planner_assets.py)
+    perception/   the scene estimator's weights (see policy/perception)
+"""
+from __future__ import annotations
+
+import base64
+import io
+import os
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from rc_sdk.policy import Policy
+
+CHUNK = int(os.environ.get("RC_CHUNK", "16"))
+
+
+def weights_dir() -> Path:
+    return Path(os.environ.get("RC_WEIGHTS_DIR") or "/weights")
+
+
+def decode_jpeg(payload: str) -> np.ndarray:
+    from PIL import Image
+    with Image.open(io.BytesIO(base64.b64decode(payload))) as im:
+        return np.asarray(im.convert("RGB"))
+
+
+def part_size(part_id: str) -> int:
+    return int(part_id.split("_m")[1].split("x")[0])
+
+
+class RCScriptedPolicy(Policy):
+    estimator: Any = None  # tests may inject one before load()
+
+    def load(self) -> None:
+        from datagen.expert import Expert
+        from policy.planner.world import PolicyWorld
+
+        root = weights_dir()
+        self.world = PolicyWorld(root / "planner")
+        if self.estimator is None:
+            from policy.perception import load_estimator  # provided by the perception module
+            self.estimator = load_estimator(root / "perception")
+        if hasattr(self.estimator, "estimate_part"):
+            self.world.reobserve = self._reobserve
+        self.expert = Expert(self.world, vary=False)
+        self.chunk = max(1, min(16, CHUNK))
+        self._episode: Any = None
+        self._last_obs: dict | None = None
+        self._done = False
+        print(f"[rc-scripted] ready, up to {self.chunk} actions per call", flush=True)
+
+    # ------------------------------------------------------------------ episode start
+
+    def _images(self, obs: dict) -> dict[str, np.ndarray]:
+        imgs = obs.get("images") or {}
+        return {k: (decode_jpeg(v) if isinstance(v, str) else np.asarray(v)) for k, v in imgs.items()}
+
+    def _start(self, obs: dict) -> None:
+        from policy.planner.instructions import ScenePart, parse
+
+        w = self.world
+        proprio = obs["proprio"]
+        w.reset_episode(proprio["joint_pos"], int(obs["step"]), seed=0)
+        w.update(proprio)
+        scene = self.estimator.estimate(self._images(obs), proprio, obs)
+        w.set_fixture(*scene.fixture)
+        parts = [(p.name, p.part_id, p.position, p.rotation) for p in scene.parts]
+        w.set_parts(parts)
+        scene_parts = [ScenePart(p.name, p.part_id.split("_")[0], part_size(p.part_id),
+                                 (float(p.position[0]), float(p.position[1]))) for p in scene.parts]
+        goals = parse(obs.get("instruction", ""), scene_parts, w.seats["tray"].xy)
+        w.task.goals = goals
+        self.goals = goals
+        print(f"[rc-scripted] episode {obs['episode_id']}: {len(scene.parts)} parts, goals "
+              f"{[(g.part, g.seat, g.on) for g in goals]}", flush=True)
+        self.expert.reset()
+        self._done = False
+
+    def _reobserve(self, name: str) -> bool:
+        if self._last_obs is None:
+            return False
+        part = self.world._parts[name].part
+        est = self.estimator.estimate_part(self._images(self._last_obs), self._last_obs["proprio"],
+                                           part.part_id, self.world.part_pose(name)[0])
+        if est is None:
+            return False
+        self.world.set_pose(name, est[0], est[1])
+        return True
+
+    # ------------------------------------------------------------------ act
+
+    def act(self, obs: dict[str, Any]) -> dict[str, Any]:
+        from datagen.expert import Sync
+
+        if obs["episode_id"] != self._episode:
+            self._episode = obs["episode_id"]
+            self._last_obs = obs
+            self._start(obs)
+        self._last_obs = obs
+        self.world.update(obs["proprio"])
+        actions: list[dict] = []
+        while len(actions) < self.chunk and not self._done:
+            a = self.expert.act(sync=True)
+            if a is None:
+                self._done = True
+                if self.expert.failed:
+                    print(f"[rc-scripted] plan failed: {self.expert.reason}", flush=True)
+                break
+            if isinstance(a, Sync):
+                if actions:
+                    break  # the next call brings fresh proprio
+                continue
+            self.world.apply(a.values)
+            actions.append({"type": "joint_delta", "values": [float(v) for v in a.values],
+                            "gripper": float(a.gripper)})
+        if not actions:
+            grip = float(getattr(self.expert, "grip", 1.0))
+            actions.append({"type": "joint_delta", "values": [0.0] * 6, "gripper": grip})
+        return actions[0] if len(actions) == 1 else {"type": "action_chunk", "actions": actions}
