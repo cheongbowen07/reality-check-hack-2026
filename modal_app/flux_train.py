@@ -76,7 +76,8 @@ def download_base() -> dict:
     WEIGHTS.mkdir(parents=True, exist_ok=True)
     # hf reads HF_TOKEN from the environment; it is never echoed.
     _run(["hf", "download", BASE_REPO, "--include", "flux-3-action-base.safetensors",
-          "--include", "video_vae.safetensors", "--include", "text_encoder/*", "--local-dir", str(WEIGHTS)])
+          "--include", "video_vae.safetensors", "--include", "text_encoder/*", "--include", "LICENSE.md",
+          "--include", "README.md", "--local-dir", str(WEIGHTS)])
     flux.commit()
     files = {str(p.relative_to(WEIGHTS)): p.stat().st_size for p in WEIGHTS.rglob("*")
              if p.is_file() and ".cache" not in p.parts}
@@ -212,6 +213,24 @@ def train(run: str, config: str = "flux/ur12e_train.json", steps: int | None = N
     return tail
 
 
+def _licence_files(dest: Path) -> None:
+    """FLUX Kommunity License s.3: a copy of the licence, its Attribution Notice and a statement that the
+    model was modified travel with the weights; the text encoder (Qwen3-VL-4B-Instruct) keeps its own
+    Apache-2.0 card in text_encoder/."""
+    import re
+
+    lic = (WEIGHTS / "LICENSE.md").read_text()
+    (dest / "LICENSE.md").write_text(lic)
+    m = re.search(r"(This FLUX Model is licensed by Black Forest Labs Inc\..*?)(?:\n\s*\n|$)", lic, re.S)
+    notice = m.group(1).strip() if m else ("This FLUX Model is licensed by Black Forest Labs Inc. under the FLUX "
+                                           "Kommunity License. Copyright Black Forest Labs Inc.")
+    (dest / "NOTICE.md").write_text(
+        notice + "\n\nModified: the policy/ weights are a fine-tune of black-forest-labs/flux-3-action-base "
+        "for a UR12e arm with a Robotiq 2F-140 gripper (Reality Check hackathon, non-commercial research). "
+        "video_vae.safetensors is unchanged. text_encoder/ is an unmodified copy of Qwen3-VL-4B-Instruct "
+        "(Apache-2.0, see text_encoder/). This is not an official Black Forest Labs model.\n")
+
+
 @app.function(image=train_image, cpu=8.0, memory=128 * 1024, timeout=2 * 3600, volumes={"/flux": flux})
 def export(run: str, step: int | None = None, profile: str = "ema_0p10", tag: str = "") -> dict:
     import shutil
@@ -232,6 +251,7 @@ def export(run: str, step: int | None = None, profile: str = "ema_0p10", tag: st
     result = json.loads(out.stdout)
     shutil.copy2(WEIGHTS / "video_vae.safetensors", dest / "video_vae.safetensors")
     shutil.copytree(WEIGHTS / "text_encoder", dest / "text_encoder", ignore=shutil.ignore_patterns(".cache"))
+    _licence_files(dest)
     (dest / "rc_policy.json").write_text(json.dumps(
         # Trained on action.target (the engine's commanded target after each step): convert exactly.
         {"model": "flux", "chunk": 16, "mode": "target", "lead": 0, "resync_tol": 0.5, "device": "cuda"},
