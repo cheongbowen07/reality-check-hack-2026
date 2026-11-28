@@ -1,0 +1,14 @@
+{
+  "profile": "eval",
+  "light": {"azimuth_deg": 70, "elevation_deg": [42, 86], "intensity": [0.65, 1.35], "kelvin": [3800, 7800],
+            "ambient": [0.75, 1.25]},
+  "table_tint": 0.12,
+  "fixture_shade": 0.12,
+  "part_shade": 0.09,
+  "camera_jitter": {"pos_m": 0.035, "rot_deg": 3.5},
+  "sky_rotation": true,
+  "rooms": ["workshop", "office", "industrial_bay", "real_cell"],
+  "fixture_pose": {"xy_m": 0.06, "yaw_deg": 30},
+  "clutter": {"max": 3, "touching": false},
+  "notes": "Perception training profile: wider than public and than datagen/profiles/eval.json (camera jitter, fixture yaw, lighting), so the estimator holds up when judged reps vary more. Mounted with load_eval_profile('perception')."
+}

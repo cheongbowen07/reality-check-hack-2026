@@ -56,7 +56,11 @@ class RCScriptedPolicy(Policy):
             self.estimator = load_estimator(root / "perception")
         if hasattr(self.estimator, "estimate_part"):
             self.world.reobserve = self._reobserve
-        self.expert = Expert(self.world, vary=False)
+        if hasattr(self.estimator, "refine_part") and os.environ.get("RC_REFINE", "1") == "1":
+            self.world.refine_part = self._refine_part
+        if hasattr(self.estimator, "refine_fixture") and os.environ.get("RC_REFINE", "1") == "1":
+            self.world.refine_fixture = self._refine_fixture
+        self.expert = Expert(self.world, vary=False, speed=float(os.environ.get("RC_SPEED", "1.0")))
         self.chunk = max(1, min(16, CHUNK))
         self._episode: Any = None
         self._last_obs: dict | None = None
@@ -100,6 +104,39 @@ class RCScriptedPolicy(Policy):
             return False
         self.world.set_pose(name, est[0], est[1])
         return True
+
+    def _refine_part(self, name: str) -> bool:
+        """Wrist-camera look at a part from the pre-grasp hover; updates its pose if found."""
+        if self._last_obs is None:
+            return False
+        part = self.world._parts[name].part
+        pos, R = self.world.part_pose(name)
+        try:
+            est = self.estimator.refine_part(self._images(self._last_obs), self._last_obs["proprio"],
+                                             part.part_id, pos, R)
+        except Exception as exc:  # never let perception kill the plan
+            print(f"[rc-scripted] refine_part failed: {exc}", flush=True)
+            return False
+        if est is None:
+            return False
+        self.world.set_pose(name, est[0], est[1])
+        return True
+
+    def _refine_fixture(self):
+        """Wrist-camera look at the fixture from above a seat; returns (old, new) fixture poses."""
+        if self._last_obs is None:
+            return None
+        fp = self.world.fixture_pose
+        old = (fp.x, fp.y, fp.yaw)
+        try:
+            new = self.estimator.refine_fixture(self._images(self._last_obs), self._last_obs["proprio"], old)
+        except Exception as exc:
+            print(f"[rc-scripted] refine_fixture failed: {exc}", flush=True)
+            return None
+        if new is None:
+            return None
+        self.world.set_fixture(*new)
+        return old, tuple(float(v) for v in new)
 
     # ------------------------------------------------------------------ act
 

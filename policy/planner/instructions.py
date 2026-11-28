@@ -58,7 +58,7 @@ _PART_RE = re.compile(
     r"(?P<of>of the (?:two|three)\s+)?(?:(?P<adj2>" + _ADJ + r"))?"
     r"(?P<kind>bolt|nut|washer)(?P<pl>s)?\b"
     r"(?P<pos>\s+(?:nearer|nearest|closer to|closest to|next to)\s+the\s+tray)?")
-_SEAT_RE = re.compile(r"\b(?P<seat>tray|holes?|bores?|pockets?)\b")
+_SEAT_RE = re.compile(r"\b(?P<seat>tray|bin|holes?|bores?|openings?|sockets?|pockets?|recess(?:es)?|slots?)\b")
 
 
 def _norm(text: str) -> str:
@@ -118,7 +118,8 @@ def _mentions(text: str) -> list[_Mention]:
         if any(a <= m.start() < b for a, b in near_spans):
             continue  # "the bolt nearer the tray": a position, not a seat
         word = m.group("seat")
-        seat = "tray" if word == "tray" else ("hole" if word.startswith(("hole", "bore")) else "pocket")
+        seat = ("tray" if word in ("tray", "bin") else
+                "hole" if word.startswith(("hole", "bore", "opening", "socket")) else "pocket")
         ms.append(_Mention(m.start(), "seat", seat))
     for m in re.finditer(r"§(\d+)§", t):
         sm = specials[int(m.group(1))]
