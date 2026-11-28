@@ -194,12 +194,13 @@ def move(tr: Tracker, goal: Pose, *, speed: float, phase: str, turn_speed: float
         yield tr.step_towards(q, phase)
 
 
-def path_margin(tr: Tracker, waypoints, sub: int = 6) -> float:
-    """Smallest safety-box margin of the joint origins along `move`s through (pos, rot) waypoints from the
-    current reference, solved the way `move` solves them (IK continued step to step), so the branch the
-    arm actually ends in is the one checked. -1 where IK fails."""
+def path_margin(tr: Tracker, waypoints, sub: int = 6) -> tuple[float, float]:
+    """(smallest safety-box margin of the joint origins, smallest |sin wrist 2|) along `move`s through
+    (pos, rot) waypoints from the current reference, solved the way `move` solves them (IK continued step
+    to step), so the branch the arm actually ends in is the one checked. Margin -1 where IK fails; wrist 2
+    near 0 or 180 deg lines wrist 3 up with wrist 1, where small tool moves swing both far."""
     q, pos0, rot0 = tr.q_ref.copy(), tr.ref.pos.copy(), tr.ref.rot.copy()
-    worst = np.inf
+    worst, wrist = np.inf, 1.0
     for pos1, rot1 in waypoints:
         qa, qb = _quat(rot0), _quat(rot1)
         for k in range(1, sub + 1):
@@ -214,8 +215,9 @@ def path_margin(tr: Tracker, waypoints, sub: int = 6) -> float:
                     q_new, res = q_home, res_home
             q = q_new
             worst = min(worst, tr.arm.box_margin(q) if res < 5e-3 else -1.0)
+            wrist = min(wrist, abs(math.sin(float(q[4]))))
         pos0, rot0 = np.asarray(pos1, dtype=float), np.asarray(rot1, dtype=float)
-    return worst
+    return worst, wrist
 
 
 def move_joints(tr: Tracker, q_goal: np.ndarray, *, phase: str, speed: float = 0.8,
