@@ -1612,15 +1612,19 @@ class Expert:
         yield from self._drop_tilted(name, tilts, xy, lowest, observe=observe)
 
     def _nut_push_plan(self, name, *, body_override=True):
-        if not self.fast or self.vary:
+        if not self.fast or self.vary or os.environ.get("RC_NUT_PUSH", "1") != "1":
             return None
         goals = self.env.task.goals
         seats = self.env.seats
-        if len(goals) != 2 or not all(g.seat in seats and not g.on for g in goals) or {
-            (self.part(g.part).shape, seats[g.seat].kind) for g in goals
-        } != {("bolt", "hole_vertical"), ("nut", "hex_pocket")}:
+        own = next((g for g in goals if g.part == name), None)
+        if own is None or own.on or own.seat not in seats or seats[own.seat].kind != "hex_pocket":
             return None
-        seat = next(seats[g.seat] for g in goals if g.part == name)
+        if os.environ.get("RC_NUT_PUSH_ANY", "1") != "1" and (
+                len(goals) != 2 or not all(g.seat in seats and not g.on for g in goals) or {
+                    (self.part(g.part).shape, seats[g.seat].kind) for g in goals
+                } != {("bolt", "hole_vertical"), ("nut", "hex_pocket")}):
+            return None  # Bowen's original gate: only the 2-goal bolt + nut fixture plan
+        seat = seats[own.seat]
         part = self.part(name)
         pos, rot = self.pose(name)
         axis = rot[:, 2]
