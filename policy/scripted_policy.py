@@ -43,6 +43,30 @@ def part_size(part_id: str) -> int:
     return int(part_id.split("_m")[1].split("x")[0])
 
 
+# Public tasks arrive with their real task_id, and their main parts are fixed by the task definition
+# (pack engine assets/tasks/*.json). Sizes the task never uses are mapped to the size it does use: in sim the
+# estimator already gets these right (this never fires), but on the real cell printed parts read one size too
+# big (real M30 nuts as M36, M24 bolts as M30: real-dataset replay), which would send the nut to the wrong
+# pocket in a real-arm run of the public fixture task. Hidden tasks (task_id "1".."4") are untouched.
+_TASK_SIZE_PRIOR = {
+    "bolt_and_nut_to_fixture": {"nut_m36": "nut_m30", "bolt_m30x100": "bolt_m24x70"},
+}
+
+
+def _apply_task_size_prior(parts, task_id: str) -> None:
+    remap = _TASK_SIZE_PRIOR.get(task_id)
+    if not remap:
+        return
+    for p in parts:
+        new = remap.get(p.part_id)
+        if new is not None:
+            print(f"[rc-scripted] task {task_id}: {p.name} read as {p.part_id}, which the task never uses -> {new}",
+                  flush=True)
+            p.part_id = new
+            if hasattr(p, "size"):
+                p.size = int(new.split("_")[1][1:3])
+
+
 class RCScriptedPolicy(Policy):
     estimator: Any = None  # tests may inject one before load()
 
@@ -97,6 +121,7 @@ class RCScriptedPolicy(Policy):
         proprio = obs["proprio"]
         scene = self.estimator.estimate(self._images(obs), proprio, obs)
         w.set_fixture(*scene.fixture)
+        _apply_task_size_prior(scene.parts, str(obs.get("task_id", "")))
         parts = [(p.name, p.part_id, p.position, p.rotation) for p in scene.parts]
         w.set_parts(parts)
         scene_parts = [ScenePart(p.name, p.part_id.split("_")[0], part_size(p.part_id),
