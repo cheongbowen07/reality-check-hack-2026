@@ -30,6 +30,8 @@ import numpy as np
 
 from dataclasses import dataclass
 
+from datagen.tray_clearance import TrayClearance
+
 
 @dataclass(frozen=True)
 class JointDelta:
@@ -178,6 +180,27 @@ class IK:
         self.box_ids = np.array([model.body(b).id for b in BOX_BODIES])
         self.base_id = model.body("base_link").id
         self.flange_id = model.body("tool0").id
+        self.gripper_mount = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "gripper/base_mount")
+        self.gripper_geoms = np.array([g for g in range(model.ngeom) if
+                                      model.body(model.geom_bodyid[g]).name.startswith("gripper/") and
+                                      (model.geom_contype[g] or model.geom_conaffinity[g])], dtype=int)
+        self.tray_collision = None
+
+    def set_gripper_clearance_pose(self, opening, fixture):
+        if self.tray_collision is None:
+            self.tray_collision = TrayClearance(self.m, self.gripper_geoms)
+        self.tray_collision.set_pose(self.d, opening, fixture)
+
+    def gripper_fixture_clearance(self, qs):
+        collision = self.tray_collision
+        distance = 0.5
+        for q in qs:
+            self.d.qpos[:6] = q
+            mujoco.mj_kinematics(self.m, self.d)
+            distance = collision.gap(self.d, distance)
+            if distance <= collision.BUFFER:
+                return 0.0
+        return distance - collision.BUFFER
 
     def fk(self, q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         self.d.qpos[:6] = q
@@ -344,25 +367,27 @@ class Expert:
               min_steps: int = 2, fine: bool = False) -> Iterator[JointDelta]:
         """Straight-line TCP move with min-jerk timing; each step is solved from the last.
         `fine` moves (approach, grasp, lift, release) ignore the per-episode speed factor."""
-        factor = (self.base_speed if fine else self.speed) * self.carry
+        yield from self._stream(self._plan_move(self.q, pos, R, speed, wspeed, min_steps, fine))
+
+    def _plan_move(self, q, pos, R, speed, wspeed=1.5, min_steps=2, fine=False, carry=None):
+        factor = (self.base_speed if fine else self.speed) * (self.carry if carry is None else carry)
         speed *= factor
         wspeed *= factor
-        p0, R0 = self.tcp()
+        p0, R0 = self.ik.fk(q)
         pos = np.asarray(pos, float)
         dist = float(np.linalg.norm(pos - p0))
         ang = rot_angle(R, R0)
         n = max(min_steps, int(math.ceil(dist / (speed * DT))), int(math.ceil(ang / (wspeed * DT))))
         qs = []
-        q = self.q
         for i in range(1, n + 1):
             s = min_jerk(i / n)
             q, ok = self.ik.solve(q, p0 + s * (pos - p0), slerp(R0, R, s))
             if not ok:
                 raise ExpertFail(f"IK failed moving to {np.round(pos, 3)}")
             qs.append(q)
-        yield from self._stream(qs)
+        return qs
 
-    def _stream(self, qs) -> Iterator[JointDelta]:
+    def _stream(self, qs, flange_speed: float = FLANGE_SPEED) -> Iterator[JointDelta]:
         """Command a joint path, splitting steps so no joint moves more than STEP_LIMIT and the flange
         no faster than FLANGE_SPEED per 50 ms step (the arm protective-stops over 0.6 m/s)."""
         prev = self.q
@@ -371,7 +396,7 @@ class Expert:
             jump = float(np.abs(q - prev).max())
             f = self.ik.flange(q)
             dist = float(np.linalg.norm(f - f_prev))
-            sub = max(1, int(math.ceil(jump / STEP_LIMIT)), int(math.ceil(dist / (FLANGE_SPEED * DT))))
+            sub = max(1, int(math.ceil(jump / STEP_LIMIT)), int(math.ceil(dist / (flange_speed * DT))))
             for k in range(1, sub + 1):
                 yield self._cmd(prev + (q - prev) * k / sub)
             prev, f_prev = q, f
@@ -448,6 +473,107 @@ class Expert:
             return
         yield from self._move(np.array([pos[0], pos[1], z]), R, speed=self._v(0.40, 0.65))
         yield from self._move(pos, R, speed=self._v(0.20, 0.35))
+
+    def _tray_clearance(self, start, qs):
+        samples = [start]
+        for a, b in zip([start, *qs], qs):
+            n = max(1, math.ceil(float(np.abs(b - a).sum()) / 0.025))
+            samples.extend(a + (b - a) * (i / n) for i in range(1, n + 1))
+        return self.ik.gripper_fixture_clearance(samples)
+
+    def _tray_carry(self, target, R, above, part_pos, part_rot, part, tray, retreat):
+        p0, _ = self.tcp()
+        fp = self.env.fixture_pose
+        c, s = math.cos(fp.yaw), math.sin(fp.yaw)
+        local_x = np.array([c, s, 0.0])
+        local_y = np.array([-s, c, 0.0])
+        centre = np.array([fp.x, fp.y, 0.0])
+        if not len(self.ik.gripper_geoms):
+            return None
+        opening = getattr(self.env, "gripper", None)
+        if opening is None:
+            q_grip = self.env.data.qpos[self.env.grip_qadr]
+            opening = (q_grip - self.env.grip_closed_q) / (self.env.grip_open_q - self.env.grip_closed_q)
+        self.ik.set_gripper_clearance_pose(opening, fp)
+        clearance = self.ik.gripper_fixture_clearance
+        initial_gap = clearance([self.q])
+        margin = 0.006
+        if part.shape == "bolt":
+            axis, half, radius = part_rot[:, 0], (part.length + part.head_height) / 2, part.across_flats / math.sqrt(3)
+        else:
+            axis, half = part_rot[:, 2], part.thickness / 2
+            radius = part.outer_diameter / 2 if part.shape == "washer" else part.across_flats / math.sqrt(3)
+        axial = np.abs([local_x @ axis, local_y @ axis]).clip(0.0, 1.0)
+        extent = half * axial + radius * np.sqrt(1 - axial**2)
+        shifts = [mm for mm in range(0, 41, 4) if
+                  not np.any(np.abs(tray.local(part_pos - (mm / 1000) * local_x)) + extent + 0.003 > tray.half)]
+
+        def check(pt, heading, shifted, repair):
+            hover = pt + UP * above
+            q_end, ok = self.ik.solve(self.q, pt, heading, iters=200)
+            if not ok or clearance([q_end]) < margin:
+                return None
+            for dz, side in ((0.0, 0), (0.05, 0), (0.10, 0), (0.05, 1), (0.05, -1)):
+                z = max(TRANSIT_Z + dz, hover[2])
+                waypoints = [np.array([p0[0], p0[1], max(TRANSIT_Z + dz, p0[2])])]
+                if side:
+                    waypoints.append(centre - 0.10 * local_x + side * 0.19 * local_y + z * UP)
+                waypoints.extend((np.array([hover[0], hover[1], z]), hover))
+                try:
+                    qs = self._plan_path(waypoints, heading, speed=0.50)
+                    halfway = self._plan_move(qs[-1], pt + UP * 0.02, heading, 0.20, fine=True)
+                    descent = halfway + self._plan_move(halfway[-1], pt, heading, 0.06, fine=True)
+                    if repair:
+                        away = -heading[:, 2] if heading[2, 2] < -0.94 else UP
+                        backoff = self._plan_move(descent[-1], pt + retreat * away, heading, 0.25,
+                                                  fine=True, carry=1.0)
+                except ExpertFail:
+                    continue
+                end_gap = clearance([qs[-1]])
+                if end_gap < margin or self._tray_clearance(qs[-1], descent) < margin:
+                    continue
+                if repair and (any(abs(q[5]) > self.ik.hi[5] - 0.6 for q in (*qs, *descent, *backoff)) or
+                               self._tray_clearance(descent[-1], backoff) < margin):
+                    continue
+                gap = self._tray_clearance(self.q, qs)
+                if gap >= min(0.040, initial_gap, end_gap) - 0.002:
+                    return qs, FLANGE_SPEED if not (shifted or dz or side or repair) else 0.46
+            return None
+
+        def route(spin, raise_z, moves):
+            rotated = spin is not identity
+            heading = spin @ R if rotated else R
+            for mm in moves:
+                delta = -(mm / 1000) * local_x + raise_z * UP
+                part_target = part_pos + delta
+                pt = part_target + spin @ (target - part_pos) if rotated else target + delta
+                result = check(pt, heading, mm != 0, raise_z != 0 or rotated)
+                if result is not None:
+                    qs, speed = result
+                    return qs, pt, speed, part_target, spin @ part_rot if rotated else part_rot, heading
+            return None
+
+        identity = np.eye(3)
+        normal = route(identity, 0, [0, *(mm for mm in shifts if mm)])
+        if normal is not None or not shifts:
+            return normal
+        q, ok = self.ik.solve(self.q, target - (max(shifts) / 1000) * local_x, R, iters=200)
+        if not ok or clearance([q]) >= 0.008:
+            return None
+        if part.shape == "washer" and abs(part_rot[2, 2]) > 0.8:
+            angles = (90, -90, *(a for a in range(-165, 181, 15) if a not in (-90, 0, 90)))
+            for angle in angles:
+                result = route(rot_axis(UP, math.radians(angle)), 0, shifts)
+                if result is not None:
+                    return result
+        for mm in range(6, 31, 6):
+            result = route(identity, mm / 1000, shifts)
+            if result is not None:
+                return result
+        return None
+
+    def _stream_tray_carry(self, qs, flange_speed):
+        yield from self._stream(qs, flange_speed)
 
     def _plan_path(self, waypoints, R: np.ndarray, speed: float = 0.5, corner: float = 0.05) -> list:
         """Joint targets following a polyline from the current TCP through `waypoints` (corners rounded by up to
@@ -665,10 +791,17 @@ class Expert:
                 ok_alt, room_alt = self._wrist_ok(pt_alt, Rt_alt)
                 if ok_alt or room_alt > room:
                     R_part, R_t, p_t = R_alt, Rt_alt, pt_alt
+        tray = next((self.env.seats[g.seat] for g in self.env.task.goals if g.part == name and
+                     g.seat in self.env.seats and self.env.seats[g.seat].kind == "tray"), None)
+        route = (self._tray_carry(p_t, R_t, above, p_part, R_part, self.part(name), tray, retreat)
+                 if tray is not None and self.fast and not self.vary else None)
         hover = p_t + UP * above
         if self.vary:
             yield from self._transit(hover + self._hover_noise(), R_t)
             yield from self._move(hover, R_t, speed=0.10, fine=True)
+        elif route is not None:
+            qs, p_t, flange_speed, p_part, R_part, R_t = route
+            yield from self._stream_tray_carry(qs, flange_speed)
         else:
             yield from self._transit(hover, R_t)
         refine = getattr(self.env, "refine_fixture", None)
