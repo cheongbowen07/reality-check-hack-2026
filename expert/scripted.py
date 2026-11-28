@@ -11,8 +11,10 @@ Run from the kit's engine folder so `rc_engine` imports:
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -48,19 +50,61 @@ def parse_seeds(text: str) -> list[int]:
     return out
 
 
-class SimWorld:
-    """`controller.Expert`'s world backed by a live TabletopEnv and its true state."""
+@dataclass
+class Noise:
+    """Perception-like error added to the true scene: a fixed error per part and per episode (a bias, as a
+    vision model's would be), and one rigid shift and turn of the whole fixture."""
 
-    def __init__(self, env: TabletopEnv) -> None:
+    part_mm: float = 0.0      # part position error, horizontal magnitude (z gets a third of it)
+    part_deg: float = 0.0     # part yaw error (about world z)
+    fixture_mm: float = 0.0   # fixture position error, horizontal magnitude
+    fixture_deg: float = 0.0  # fixture yaw error
+
+    def any(self) -> bool:
+        return any((self.part_mm, self.part_deg, self.fixture_mm, self.fixture_deg))
+
+    def draw(self, seed: int, names) -> dict:
+        rng = np.random.default_rng(10_000 + seed)
+        def vec(mm):
+            a = rng.uniform(0, 2 * math.pi)
+            return np.array([math.cos(a), math.sin(a), rng.choice([-1, 1]) / 3]) * mm / 1000
+        return {"parts": {n: (vec(self.part_mm), math.radians(self.part_deg) * rng.choice([-1, 1]))
+                          for n in sorted(names)},
+                "fixture": (vec(self.fixture_mm)[:2], math.radians(self.fixture_deg) * rng.choice([-1, 1]))}
+
+    @staticmethod
+    def apply(scene: SceneState, draw: dict) -> SceneState:
+        for n, p in scene.parts.items():
+            dp, dyaw = draw["parts"].get(n, (np.zeros(3), 0.0))
+            p.pos = p.pos + dp
+            p.R = controller.axis_rot(np.array([0.0, 0.0, 1.0]), dyaw) @ p.R
+        shift, dyaw = draw["fixture"]
+        centre = np.mean([s.xy for s in scene.seats.values()], axis=0)
+        c, s_ = math.cos(dyaw), math.sin(dyaw)
+        for seat in scene.seats.values():
+            d = np.array(seat.xy) - centre
+            xy = centre + np.array([c * d[0] - s_ * d[1], s_ * d[0] + c * d[1]]) + shift
+            seat.xy = (float(xy[0]), float(xy[1]))
+            seat.yaw += dyaw
+            seat.flat_normal_yaw += dyaw
+        return scene
+
+
+class SimWorld:
+    """`controller.Expert`'s world backed by a live TabletopEnv and its true state (plus optional noise)."""
+
+    def __init__(self, env: TabletopEnv, noise: Noise | None = None) -> None:
         self.env = env
         self.model = arm_model()
         self.tip = self.model.site(GRIPPERFRAME).id
+        self.noise = noise or Noise()
 
     def reset(self, seed: int, max_steps: int, recorder=None) -> None:
         self.obs = self.env.reset(seed)
         self.last = None
         self.steps, self.max_steps, self.recorder = 0, max_steps, recorder
         self._scene: SceneState | None = None
+        self._draw = self.noise.draw(seed, self.env._parts) if self.noise.any() else None
 
     @property
     def target(self) -> np.ndarray:
@@ -78,6 +122,8 @@ class SimWorld:
     def scene(self) -> SceneState:
         if self._scene is None or self._scene.step != self.env.step_count:
             self._scene = scene_from_env(self.env)
+            if self._draw is not None:
+                self._scene = Noise.apply(self._scene, self._draw)
         return self._scene
 
     def step(self, dq: np.ndarray, grip: float) -> bool:
@@ -93,9 +139,9 @@ class SimWorld:
 class Expert:
     """Runs the controller on one seed at a time and summarises the result."""
 
-    def __init__(self, env: TabletopEnv) -> None:
+    def __init__(self, env: TabletopEnv, noise: Noise | None = None) -> None:
         self.env = env
-        self.world = SimWorld(env)
+        self.world = SimWorld(env, noise)
 
     def run(self, seed: int, max_steps: int = 1200, verbose: bool = False, recorder=None) -> dict:
         self.world.reset(seed, max_steps, recorder)
@@ -113,20 +159,28 @@ def main() -> None:
     ap.add_argument("--seeds", default="0-7")
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--render", action="store_true", help="render camera images (slower)")
+    ap.add_argument("--noise-part-mm", type=float, default=0.0, help="per-part position error (bias)")
+    ap.add_argument("--noise-part-deg", type=float, default=0.0, help="per-part yaw error (bias)")
+    ap.add_argument("--noise-fixture-mm", type=float, default=0.0, help="fixture position error")
+    ap.add_argument("--noise-fixture-deg", type=float, default=0.0, help="fixture yaw error")
+    ap.add_argument("--quiet", action="store_true", help="only the summary line")
     args = ap.parse_args()
     env = TabletopEnv(args.task)
     env.render = args.render
-    ex = Expert(env)
+    noise = Noise(args.noise_part_mm, args.noise_part_deg, args.noise_fixture_mm, args.noise_fixture_deg)
+    ex = Expert(env, noise)
     rows = []
     for seed in parse_seeds(args.seeds):
         t = time.time()
         r = ex.run(seed, verbose=args.verbose)
         r["wall_s"] = round(time.time() - t, 1)
         rows.append(r)
-        print(r, flush=True)
+        if not args.quiet:
+            print(r, flush=True)
     ok = sum(r["success"] for r in rows)
+    tag = f" noise={noise}" if noise.any() else ""
     print(f"SUMMARY {args.task}: {ok}/{len(rows)} success, mean score "
-          f"{np.mean([r['score'] for r in rows]):.2f}", flush=True)
+          f"{np.mean([r['score'] for r in rows]):.2f}{tag}", flush=True)
 
 
 if __name__ == "__main__":

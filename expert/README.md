@@ -38,6 +38,20 @@ cd ~/Downloads/reality-check-practice/runner && uv run python -m rc_runner.pract
 
 Seeds 0–3, Sat 28 Nov: `bolt_to_tray` 4/4 (105.00 mean), `bolt_and_nut_to_fixture` 3/4 (59.73 mean), public mean 82.37. `/act` p50 1.7 ms, at most 3.1 s per repetition.
 
+## How much perception error it survives
+
+`scripted.py --noise-part-mm/--noise-part-deg/--noise-fixture-mm/--noise-fixture-deg` adds a fixed error per part and episode (as a vision model's bias would be), and one rigid shift or turn of the fixture about its seats' centre. Seeds 0–47, one error type at a time, successes out of 48:
+
+| Error | Size | `bolt_to_tray` | `bolt_and_nut_to_fixture` |
+|---|---|---|---|
+| none | | 48 | 37 |
+| part position | 2 / 4 / 6 / 10 mm | 47 / 44 / 37 / 25 | 35 / 34 / 29 / 23 |
+| part yaw | 5 / 10 / 20° | 47 / 47 / 44 | 40 / 36 / 15 |
+| fixture position | 2 / 4 / 6 / 10 mm | 48 / 48 / 48 / 48 | 38 / 34 / 38 / 32 |
+| fixture yaw | 2 / 5 / 10° | 48 / 48 / 48 | 38 / 39 / 0 |
+
+Differences of about ±3 out of 48 are seed noise. **Targets for perception:** part position within about 3 mm, part yaw within 10°, fixture position within 4 mm, fixture yaw within 5°. The tray tolerates any fixture error tested. The fixture task is the sensitive one, because the insertion servos the *estimated* part onto the seat, so a part bias goes straight into the seat error. In judging, the in-hand part pose should come from the wrist camera, whose pose is exact.
+
 ## How it works
 
 - **IK:** damped least squares on the pinch point. That's 8.2 cm below the `gripperframe` site, between the pads. Orientation is included. The IK runs on a scratch copy of the MuJoCo data.
