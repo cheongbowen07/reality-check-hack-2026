@@ -49,6 +49,7 @@ _SIZE_WORDS = {
     "smaller": "min", "smallest": "min", "shorter": "min", "shortest": "min", "thinner": "min",
     "larger": "max", "largest": "max", "bigger": "max", "biggest": "max", "longer": "max", "longest": "max",
     "wider": "max", "widest": "max", "thicker": "max",
+    "short": "min", "narrow": "min", "long": "max",
     "small": "min", "little": "min", "lesser": "min", "tiny": "min", "large": "max", "big": "max",
     "medium-sized": "mid", "middle-sized": "mid", "medium": "mid", "middle": "mid", "mid-sized": "mid",
 }
@@ -64,7 +65,7 @@ _PART_RE = re.compile(
     r"(?P<dir>nearer|nearest|closer|closest|next|farther|farthest|further|furthest)\s+(?:away\s+)?(?:to\s+|from\s+)?the\s+"
     r"(?P<ref>tray|robot))?")
 _SEAT_RE = re.compile(r"\b(?P<seat>tray|bin|containers?|holes?|bores?|openings?|sockets?|pockets?|cavit(?:y|ies)|"
-                      r"recess(?:es)?|slots?)\b")
+                      r"recess(?:es)?|nests?|slots?)\b")
 # "its matching place", "where it fits": the seat that fits the part, whichever kind of seat that is
 _MATCH_SEAT = (r"(?:(?:matching|own|right|proper|correct|respective) (?:seats?|places?|spots?)|"
                r"(?:places?|spots?|seats?) (?:that|which) (?:match(?:es)?|fit(?:s)?|suit(?:s)?)(?: its size| their size)?|"
@@ -76,6 +77,8 @@ def _norm(text: str) -> str:
     t = re.sub(r"\s+", " ", t)
     t = re.sub(r"\b(medium|middle|mid) sized\b", r"\1-sized", t)
     t = re.sub(r"\bscrew(s?)\b", r"bolt\1", t)
+    t = re.sub(r"\b(?:flat |thin |metal )?ring(s?)\b", r"washer\1", t)
+    t = re.sub(r"\b(?:identical|equally sized|same-sized) (?=(?:m\d\d )?(?:hex(?:agonal)? )?(?:bolt|nut|washer)s\b)", "", t)
     return re.sub(r"\bhex(?:agonal)? (nut|bolt)", r"\1", t)
 
 
@@ -101,7 +104,7 @@ def _special_seats(t: str) -> tuple[str, list[_Mention]]:
     t = sub(r"\b(?:over|on top of|across|onto|on|above)\s+the hole (?:sized |made )?(?:for|that fits|that takes|matching) "
             r"the m(\d\d) bolt", "washer_hole", lambda m: {"hole": int(m.group(1))}, t)
 
-    big_hole = (r"(?:(?:the )?(?:largest|biggest|widest|big|large|wide)(?:st)? hole(?: on the fixture)?|"
+    big_hole = (r"(?:(?:the )?(?:largest|biggest|widest|big|large|wide)(?:st)? (?:round )?(?:hole|bore|opening)(?: on the fixture)?|"
                 r"the hole (?:for|that fits|that takes|matching) the (?:largest|biggest|longest|large|big|thickest) bolt)")
     t = sub(r"\b(?:over|on top of|across|onto|on|above)\s+" + big_hole, "washer_hole", {"hole": "max"}, t)
     small_hole = r"the hole (?:for|that fits|that takes|matching) the (?:smallest|shortest|small|thinnest) bolt"
@@ -109,7 +112,7 @@ def _special_seats(t: str) -> tuple[str, list[_Mention]]:
     bolts_hole = (r"(?:the bolt's (?:matching )?hole|the hole (?:that )?(?:matches|fits|for) the bolt|"
                   r"the hole the bolt (?:fits|goes in|belongs in)|the hole that matches the bolt)")
     t = sub(r"\b(?:over|on top of|across|onto|on|above)\s+" + bolts_hole, "washer_hole", {"hole": "bolt"}, t)
-    standing = (r"(?:the (?:standing|upright) bolt(?:'s shank)?|the bolt (?:that is )?standing(?: on its head)?|"
+    standing = (r"(?:the (?:standing|upright) (?:bolt(?:'s shank)?|shank)|the bolt (?:that is )?standing(?: on its head)?|"
                 r"the bolt(?:'s shank)? standing on its head)(?:,? around its shank)?")
     t = sub(r"\b(?:over|onto|on|around|down)\s+" + standing, "washer_on_bolt", {}, t)
     t = sub(r"\b" + _MATCH_SEAT + r"\b", "match", {}, t)
@@ -127,8 +130,9 @@ def _special_seats(t: str) -> tuple[str, list[_Mention]]:
 
 
 _NEG_TAIL = re.compile(
-    r"\b(?:do not|don't|never|avoid|ignore|leave(?! (?:it|them|that|this)\b)|leaving|without|keep(?:ing)? the|"
-    r"but not|except)\b[^.;]*")
+    r"\b(?:do not|don't|never|avoid|ignore|skip(?:ping)?|leave(?! (?:it|them|that|this)\b)|leaving|without|keep(?:ing)? the|"
+    r"but not|except|instead of|rather than|not (?:in|into|inside|onto|on|to|through|the|a|an|any))\b"
+    r"[^.;]*?(?:\b(?:alone|out(?! of)|aside|empty|untouched|in place|where (?:it|they) (?:is|are|lies|lie|sits|sit))\b|(?=[.;])|$)")
 _NEG_CLAUSE = re.compile(r"[^.;]*\b(?:stays? put|stays? where|untouched|left alone|remains? (?:where|in place))\b[^.;]*")
 _OPPOSITE = {"larger": "smaller", "longer": "shorter", "bigger": "smaller", "wider": "narrower", "thicker": "thinner",
              "smaller": "larger", "shorter": "longer", "thinner": "thicker"}
@@ -169,6 +173,58 @@ def _reorder(t: str) -> str:
     return re.sub(r"^\s*(.+?)[;,.]\s*(?:and )?(?:start|begin)(?:ning)? with (.+?)\s*$", r" \2, then \1 ", t)
 
 
+_SEAT_WORD = r"(?:holes?|bores?|openings?|pockets?|recess(?:es)?|nests?|cavit(?:y|ies)|tray)"
+_SEAT_ADJ = r"(?:" + "|".join(sorted(map(re.escape, _SIZE_WORDS), key=len, reverse=True)) + r"|extreme|m\d\d)"
+
+
+def _seat_unit(unit: str, part: str) -> list[str]:
+    w = re.findall(_SEAT_WORD, unit)
+    if not w:
+        return []
+    word = w[-1]
+    if word == "tray":
+        return [f"put {part} in the tray"]
+    kind = "bolt" if word.startswith(("hole", "bore", "opening")) else "nut"
+    if re.search(r"\bwasher", part):
+        kind = "washer"
+    rules = []
+    for a in re.findall(r"\b" + _SEAT_ADJ + r"\b", unit):
+        rules += ["min", "max"] if a == "extreme" else [a if re.fullmatch(r"m\d\d", a) else _SIZE_WORDS[a]]
+    sizes = MAIN_SIZES["bolt" if kind == "washer" else kind]
+    pick = {"min": sizes[0], "mid": sizes[1], "max": sizes[-1]}
+    out = []
+    for r in rules or [None]:
+        size = int(r[1:]) if r and re.fullmatch(r"m\d\d", r) else pick.get(r)
+        if kind == "washer":
+            out.append(f"put the washer over the m{size or 30} hole")
+        elif size is None:
+            named = re.search(r"\b(bolt|nut)s?\b", part)
+            out.append(f"put {part if named else 'the ' + kind} in its {'hole' if kind == 'bolt' else 'pocket'}")
+        else:
+            out.append(f"put the m{size} {kind} in its {'hole' if kind == 'bolt' else 'pocket'}")
+    return out
+
+
+def _seat_first(t: str) -> str:
+    """Seat-first phrasings name the seat and then the part: "fill the smallest bore with its bolt", "use the tray for
+    the bolt", "cap the largest hole with the washer", "medium hex recess with the nut; ...", "the medium pocket comes
+    first". Rewrite them part-first ("put the m16 bolt in its hole"); the seat's size picks the part."""
+    def repl(m: re.Match) -> str:
+        seats, part = m.group("seats"), m.group("part").strip()
+        if re.search(r"\b(?:bolt|nut|washer)s?\b(?!\s+(?:round |hex |hexagonal )?" + _SEAT_WORD + ")", seats):
+            return m.group(0)
+        units = [u for u in re.split(r",? and |, ", seats) if u.strip()]
+        word = re.findall(_SEAT_WORD, seats)[-1]  # "the biggest and smallest round holes": the units share it
+        out = [x for u in units for x in _seat_unit(u if re.search(_SEAT_WORD, u) else f"{u} {word}", part)]
+        return f"{m.group('lead')}{' and '.join(out)}" if out else m.group(0)
+    seat_np = r"(?P<seats>(?:the )?[\w ,-]*?\b" + _SEAT_WORD + r"(?: on the fixture)?)"
+    t = re.sub(r"(?P<lead>\b(?:fill|use|cap|plug|occupy|cover|and)\s+|(?<=[:;])\s*)" + seat_np +
+               r"\s+(?:with|for)\s+(?P<part>[^.;,]+?)(?=\s*(?:[.;,]|\band\b|\bthen\b|$))", repl, t)
+    t = re.sub(r"\bthe (" + _SEAT_ADJ + r") (" + _SEAT_WORD + r") (?:comes|goes|is filled|gets filled) first\b",
+               lambda m: "first " + " and ".join(_seat_unit(m.group(0), "the part")), t)
+    return t
+
+
 def _drop_negated(t: str) -> str:
     """Parts the instruction says to leave alone are not goals: drop "do not touch ...", "avoid ...", "but not ...",
     "... stay put" up to the end of the clause (the old split dropped everything after "leave", even "leave it in the tray")."""
@@ -186,13 +242,25 @@ def _part_data(m: re.Match) -> dict:
 def _mentions(text: str) -> tuple[list[_Mention], str]:
     t = _norm(text)
     t = re.sub(r"\bthe (bolt|nut) that is neither the \w+ nor the \w+", r"the medium-sized \1", t)
+    t = re.sub(r"\bthe (bolt|nut) that is (?:(?:larger|bigger|longer) than one and (?:smaller|shorter) than the other|"
+               r"(?:smaller|shorter) than one and (?:larger|bigger|longer) than the other)", r"the medium-sized \1", t)
+    # "finish with the shortest": a bare size word takes the kind named last before it
+    def _bare(m: re.Match) -> str:
+        kinds = re.findall(r"\b(bolt|nut|washer)s?\b", t[:m.start()])
+        return f"the {m.group(1)} {kinds[-1]}" if kinds else m.group(0)
+    t = re.sub(r"\bthe (" + "|".join(w for w in _SIZE_WORDS if w.endswith("est")) + r")\b(?=\s*(?:[.;,]|in |into |$))", _bare, t)
 
     # "the larger nut ..., then the smaller one": "one" is the kind named last before it.
     def _one(m: re.Match) -> str:
         kinds = re.findall(r"\b(bolt|nut|washer)s?\b", t[:m.start()])
         return f"the {m.group(1)} {kinds[-1]}" if kinds else m.group(0)
     t = re.sub(r"\bthe (\S+) one\b", _one, t)
+    t = re.sub(r"\bof the (?:two|three) (?:bolt|nut|washer)s,\s*", "", t)
     t = _norm_sizes(t)
+    # "seat the middle-sized nut before ...": the verb alone names the part's own seat
+    t = re.sub(r"\bseat (the [^.;,]*?\b(?:bolt|nut)s?)\b(?![^.;]*\b(?:holes?|bores?|openings?|pockets?|recess(?:es)?|nests?|tray|"
+               r"where|places?|spots?|seats?|through|over|on|onto)\b)", r"put \1 where it fits", t)
+    t = _seat_first(t)
     t = _drop_negated(_expand_lists(re.sub(r"\beverything(?: on the table)?\b", "all the parts", t)))
     t = _reorder(t)
     t, specials = _special_seats(t)
@@ -243,14 +311,15 @@ def _select(m: _Mention, parts: list[ScenePart], used: set[str], tray_xy, robot_
         return cands[:count]
     if adj.startswith("m") and adj[1:].isdigit():
         exact = [p for p in cands if p.size == int(adj[1:])]
-        return exact[:1] or cands[:1]
+        return exact[:count] or cands[:1]
     rule = _SIZE_WORDS.get(adj)
     if rule == "min":
         return cands[:count]
     if rule == "max":
         return cands[-count:]
-    if rule == "mid":
-        return [cands[len(cands) // 2]]
+    if rule == "mid":  # the catalogue's middle size if it is there ("the medium nut" next to the large one)
+        mid = [p for p in cands if p.size == MAIN_SIZES.get(p.kind, (0, 0, 0))[1]]
+        return mid[:1] or [cands[len(cands) // 2]]
     if adj in ("other", "remaining", "next"):
         rest = [p for p in cands if p.name not in used]
         return rest[:count]
