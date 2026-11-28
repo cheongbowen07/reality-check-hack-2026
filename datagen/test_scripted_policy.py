@@ -74,6 +74,42 @@ class Oracle:
 PROFILE = {"profile": "public"}
 
 
+def test_duplicate_bolt_class_in_ordered_holes():
+    from policy.scripted_policy import RCScriptedPolicy
+
+    parts = [
+        SimpleNamespace(name=name, part_id=pid, class_probs=probs,
+                        position=np.zeros(3), rotation=np.eye(3))
+        for name, pid, probs in (
+            ("long", "bolt_m30x100", {}),
+            ("short", "bolt_m16x50", {"bolt_m16x50": 0.90, "bolt_m24x70": 0.06}),
+            ("middle", "bolt_m16x50", {"bolt_m16x50": 0.55, "bolt_m24x70": 0.38}),
+        )
+    ]
+    policy = RCScriptedPolicy()
+    policy.estimator = SimpleNamespace(estimate=lambda *args: SimpleNamespace(parts=parts, fixture=(0, 0, 0)))
+    policy.world = SimpleNamespace(
+        set_fixture=lambda *args: None,
+        set_parts=lambda values: setattr(policy.world, "parts", dict((p[0], p[1]) for p in values)),
+        seats={"tray": SimpleNamespace(xy=(0, 0))},
+        task=SimpleNamespace(),
+    )
+    for instruction in (
+        "Populate the bolt holes from largest to smallest: each bolt goes in the bore made for it.",
+        "Start with the longest bolt, follow with the middle one, and finish with the shortest; use their matching holes.",
+    ):
+        policy._plan_scene({"instruction": instruction, "proprio": {}, "episode_id": "test", "step": 0})
+        assert [(g.part, g.seat) for g in policy.goals] == [
+            ("long", "bore_m30"), ("middle", "bore_m24"), ("short", "bore_m16"),
+        ]
+        assert policy.world.parts["middle"] == "bolt_m24x70"
+        assert parts[2].part_id == "bolt_m16x50"
+
+    policy._plan_scene({"instruction": "Put all three bolts in the tray.", "proprio": {},
+                        "episode_id": "test", "step": 0})
+    assert policy.world.parts["middle"] == "bolt_m16x50"
+
+
 def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> dict:
     from datagen.expert import JointDelta
     raw = env.reset(seed, dict(PROFILE))

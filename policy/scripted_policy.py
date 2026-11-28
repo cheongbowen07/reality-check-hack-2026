@@ -87,6 +87,31 @@ def _apply_task_size_prior(parts, task_id: str) -> None:
             _set_id(p, "nut_m30", task_id)
 
 
+def _bolt_size_conflict(parts, goals) -> tuple[str, str] | None:
+    bolt_ids = {"bolt_m16x50", "bolt_m24x70", "bolt_m30x100"}
+    bolts = {p.name: p for p in parts if p.part_id.startswith("bolt_")}
+    if len(bolts) != len(goals) or len(goals) != len(bolt_ids):
+        return None
+    if {g.part for g in goals} != bolts.keys() or any(
+            g.on or g.seat != f"bore_m{part_size(bolts[g.part].part_id)}" for g in goals):
+        return None
+    observed = {p.part_id for p in bolts.values()}
+    if len(observed) != 2 or not observed <= bolt_ids:
+        return None
+    missing, = bolt_ids - observed
+    duplicates = [p for p in bolts.values() if sum(q.part_id == p.part_id for q in bolts.values()) > 1]
+    odds = []
+    for p in duplicates:
+        scores = getattr(p, "class_probs", {})
+        alt = scores.get(missing, 0.0)
+        if alt > 0.0:
+            odds.append((alt / max(scores.get(p.part_id, 0.0), 1e-9), p.name))
+    odds.sort(reverse=True)
+    if odds and (len(odds) == 1 or odds[0][0] > odds[1][0]):
+        return odds[0][1], missing
+    return None
+
+
 class RCScriptedPolicy(Policy):
     estimator: Any = None  # tests may inject one before load()
 
@@ -142,11 +167,27 @@ class RCScriptedPolicy(Policy):
         scene = self.estimator.estimate(self._images(obs), proprio, obs)
         w.set_fixture(*scene.fixture)
         _apply_task_size_prior(scene.parts, str(obs.get("task_id", "")))
-        parts = [(p.name, p.part_id, p.position, p.rotation) for p in scene.parts]
-        w.set_parts(parts)
-        scene_parts = [ScenePart(p.name, p.part_id.split("_")[0], part_size(p.part_id),
-                                 (float(p.position[0]), float(p.position[1]))) for p in scene.parts]
-        goals = parse(obs.get("instruction", ""), scene_parts, w.seats["tray"].xy)
+        part_ids = {p.name: p.part_id for p in scene.parts}
+
+        def parse_goals():
+            parts = [ScenePart(p.name, part_ids[p.name].split("_")[0], part_size(part_ids[p.name]),
+                               (float(p.position[0]), float(p.position[1]))) for p in scene.parts]
+            return parse(obs.get("instruction", ""), parts, w.seats["tray"].xy)
+
+        goals = parse_goals()
+        conflict = _bolt_size_conflict(scene.parts, goals)
+        if conflict is not None:
+            name, new_id = conflict
+            old_id = part_ids[name]
+            part_ids[name] = new_id
+            revised = parse_goals()
+            if ({g.part for g in revised} == {g.part for g in goals} and len(revised) == len(goals)
+                    and len({g.seat for g in revised}) == len(revised)
+                    and all(not g.on and g.seat == f"bore_m{part_size(part_ids[g.part])}" for g in revised)):
+                goals = revised
+            else:
+                part_ids[name] = old_id
+        w.set_parts([(p.name, part_ids[p.name], p.position, p.rotation) for p in scene.parts])
         # (bolts-first reordering removed: an ordered hidden task phrased without our order words would count no
         # placements; official run #119 lost a hidden-task rep after it went in)
         if only_unmet:
