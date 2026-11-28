@@ -92,6 +92,8 @@ def _special_seats(t: str) -> tuple[str, list[_Mention]]:
             return token
         return re.sub(pattern, repl, text)
 
+    # "cover <hole> with the washer" -> "put the washer over <hole>"
+    t = re.sub(r"\bcover (the [^,.]*?holes?(?: on the fixture)?) with the washer", r"put the washer over \1", t)
     # "over the M30 hole" / "the 35 mm hole" / "the hole sized for the M30 bolt": the hole by its metric size.
     mm = {"20": 16, "28": 24, "35": 30}
     t = sub(r"\b(?:over|on top of|across|onto|on|above)\s+the (?:m(\d\d)|(20|28|35) ?mm) hole(?: on the fixture)?",
@@ -99,8 +101,6 @@ def _special_seats(t: str) -> tuple[str, list[_Mention]]:
     t = sub(r"\b(?:over|on top of|across|onto|on|above)\s+the hole (?:sized |made )?(?:for|that fits|that takes|matching) "
             r"the m(\d\d) bolt", "washer_hole", lambda m: {"hole": int(m.group(1))}, t)
 
-    # "cover <hole> with the washer" -> "put the washer over <hole>"
-    t = re.sub(r"\bcover (the [^,.]*?holes?(?: on the fixture)?) with the washer", r"put the washer over \1", t)
     big_hole = (r"(?:(?:the )?(?:largest|biggest|widest|big|large|wide)(?:st)? hole(?: on the fixture)?|"
                 r"the hole (?:for|that fits|that takes|matching) the (?:largest|biggest|longest|large|big|thickest) bolt)")
     t = sub(r"\b(?:over|on top of|across|onto|on|above)\s+" + big_hole, "washer_hole", {"hole": "max"}, t)
@@ -155,7 +155,7 @@ def _expand_lists(t: str) -> str:
                   r"the \1 \3 and the \2 \3", t)
 
 
-_STAND = re.compile(r"\b(standing|stand|stands|upright|upend(?:ed)?|invert(?:ed)?|on its head|head down|on end|"
+_STAND = re.compile(r"\b(standing|stand|stands|upright|upend(?:ed)?|invert(?:ed)?|on its head|head[- ]down|upside[- ]down|on[- ]end|"
                     r"vertical(?:ly)?)\b")
 _DESC = re.compile(r"\b(?:largest|biggest|longest|larger|bigger|longer) first\b|\b(?:smallest|shortest|smaller|shorter) last\b|"
                    r"\b(?:largest|biggest|longest) to (?:smallest|shortest)\b|\bdescending\b")
@@ -290,6 +290,11 @@ def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0), robot_xy
             for p in targets:
                 if p.kind != "bolt" or washer is None:
                     continue
+                if washer_goal is None and not any(x.part == washer.name for x in goals):
+                    # "the bolt through the washer into its hole": the washer goes over that hole first
+                    washer_goal = Goal(washer.name, f"bore_m{p.size}")
+                    goals.append(washer_goal)
+                    used.add(washer.name)
                 g = next((x for x in goals if x.part == p.name), None)
                 if g is None:
                     g = Goal(p.name, washer_goal.seat if washer_goal else f"bore_m{p.size}")
@@ -344,6 +349,8 @@ def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0), robot_xy
                 continue
             existing = next((x for x in goals if x.part == g.part), None)
             if existing is not None:
+                if existing.on and not g.on and existing.seat == g.seat:
+                    g.on = existing.on  # "...through the washer, into its hole": keep the washer under it
                 goals.remove(existing)
             goals.append(g)
             used.add(p.name)
