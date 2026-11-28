@@ -23,6 +23,7 @@ from __future__ import annotations
 import base64
 import io
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -88,8 +89,15 @@ class Policy(_Base):
         self._episode: Any = None
         self._target = HOME_Q.copy()
         self._memo: tuple[Any, Any, dict[str, Any]] | None = None
+        # The image's server is threaded: a call the runner abandoned (timeout, spent budget) keeps running,
+        # and the next call would race it on the episode state and oversubscribe the CPU threads.
+        self._lock = threading.Lock()
 
     def act(self, obs: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            return self._act(obs)
+
+    def _act(self, obs: dict[str, Any]) -> dict[str, Any]:
         ep, step = obs.get("episode_id"), obs.get("step")
         if self._memo is not None and self._memo[:2] == (ep, step):
             return self._memo[2]
