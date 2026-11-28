@@ -124,7 +124,8 @@ class RCScriptedPolicy(Policy):
         scene_parts = [ScenePart(p.name, p.part_id.split("_")[0], part_size(p.part_id),
                                  (float(p.position[0]), float(p.position[1]))) for p in scene.parts]
         goals = parse(obs.get("instruction", ""), scene_parts, w.seats["tray"].xy)
-        goals = _bolts_first(goals, w, obs.get("instruction", ""))
+        # (bolts-first reordering removed: an ordered hidden task phrased without our order words would count no
+        # placements; official run #119 lost a hidden-task rep after it went in)
         if only_unmet:
             goals = [g for g in goals if not self._satisfied(g)]
         w.task.goals = goals
