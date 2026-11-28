@@ -1,10 +1,13 @@
-"""Closed-loop end-to-end test on Modal (T4 + EGL): policy/scripted_policy.py with the real scene estimator.
+"""Closed-loop end-to-end test on Modal: policy/scripted_policy.py with the real scene estimator, on CPU
+containers (OSMesa rendering, CPU torch; images are only rendered when the policy reads them, so no GPU is
+needed and the workspace GPU quota is left alone).
 
-    ~/.venvs/rc-modal/bin/python -m modal run perception/modal_closed_loop.py \
-        --tasks bolt_to_tray,bolt_and_nut_to_fixture --seeds 0-9 --perception export/kp-r34 [--profile public]
+    ~/.venvs/rc-modal/bin/python -m modal run perception/modal_closed_loop.py --tasks all --seeds 7000-7007 \
+        --profiles public,wide --perception export/kp-r34 --name cl-r34
 
 --perception is a folder on volume rc-perception (holding perception/ or config.json + model.pt); the planner
-assets are uploaded from weights_out/planner. One container per task (max 3 at a time).
+assets are uploaded from weights_out/planner. One container per (task, profile). Results:
+rc-perception:eval/<name>.jsonl (one line per episode) and a printed per-task table + failure list.
 """
 from __future__ import annotations
 
@@ -38,9 +41,9 @@ image = (
                  "mujoco==4.0.1", "fastapi", "uvicorn", "pydantic")
     .run_commands("mkdir -p /usr/share/glvnd/egl_vendor.d",
                   f"echo '{_NVIDIA_EGL_ICD}' > /usr/share/glvnd/egl_vendor.d/10_nvidia.json")
-    .env({"MUJOCO_GL": "egl", "PYOPENGL_PLATFORM": "egl", "NVIDIA_DRIVER_CAPABILITIES": "all",
+    .env({"MUJOCO_GL": "osmesa", "PYOPENGL_PLATFORM": "osmesa",
           "PYTHONPATH": "/root:/root/engine:/root/rc_sdk", "PYTHONUNBUFFERED": "1",
-          "RC_WEIGHTS_DIR": "/root/weights"})
+          "RC_WEIGHTS_DIR": "/root/weights", "OMP_NUM_THREADS": "4"})
     .add_local_dir(str(ENGINE_SRC), remote_path="/root/engine/rc_engine", ignore=["**/__pycache__"])
     .add_local_dir(_snapshot(REPO / "datagen", "datagen"), remote_path="/root/datagen")
     .add_local_dir(_snapshot(HERE, "perception"), remote_path="/root/perception")
@@ -52,21 +55,75 @@ app = modal.App("rc-perception-closed-loop", image=image)
 volume = modal.Volume.from_name("rc-perception", create_if_missing=True)
 
 
-@app.function(gpu="T4", cpu=4.0, memory=16384, timeout=3 * 60 * 60, volumes={str(DATA): volume})
-def run_task(task: str, seeds: str, perception: str, profile: str, room: str) -> str:
+@app.function(cpu=4.0, memory=12288, timeout=2 * 60 * 60, volumes={str(DATA): volume})
+def run_task(task: str, seeds: str, perception: str, profile: str, room: str, oracle: bool = False) -> list[dict]:
+    import json
+
     cmd = [sys.executable, "-m", "perception.test_closed_loop", "--tasks", task, "--seeds", seeds,
-           "--perception", str(DATA / perception), "--profile", profile, "-v"]
+           "--perception", str(DATA / perception), "--profile", profile, "--device", "cpu"]
+    if oracle:
+        cmd.append("--oracle")
     if room:
         cmd += ["--room", room]
     out = subprocess.run(cmd, cwd="/root", capture_output=True, text=True)
-    lines = [ln for ln in (out.stdout + out.stderr).splitlines()
-             if not ln.startswith(("Warning", "  warnings.warn")) and "UserWarning" not in ln]
-    return "\n".join(lines[-80:])
+    eps = [json.loads(ln[len("EPISODE "):]) for ln in out.stdout.splitlines() if ln.startswith("EPISODE ")]
+    if out.returncode != 0 or not eps:
+        tail = "\n".join((out.stdout + out.stderr).splitlines()[-30:])
+        eps.append({"task": task, "profile": profile, "error": f"exit {out.returncode}: {tail}"})
+    return eps
+
+
+@app.function(cpu=1.0, memory=2048, timeout=600, volumes={str(DATA): volume})
+def save(name: str, lines: list[str]) -> None:
+    (DATA / "eval").mkdir(exist_ok=True)
+    (DATA / "eval" / f"{name}.jsonl").write_text("\n".join(lines) + "\n")
+    volume.commit()
 
 
 @app.local_entrypoint()
-def main(tasks: str = "bolt_to_tray,bolt_and_nut_to_fixture", seeds: str = "0-9",
-         perception: str = "export/kp-r34", profile: str = "public", room: str = "") -> None:
-    jobs = [(t, seeds, perception, profile, room) for t in tasks.split(",") if t]
-    for res in run_task.with_options(max_containers=3).starmap(jobs):
-        print(res, flush=True)
+def main(tasks: str = "bolt_to_tray,bolt_and_nut_to_fixture", seeds: str = "7000-7007",
+         perception: str = "export/kp-r34", profiles: str = "public", room: str = "", name: str = "cl",
+         containers: int = 30, oracle: bool = False) -> None:
+    import collections
+    import json
+
+    if tasks == "all":
+        sys.path.insert(0, str(REPO))
+        from datagen.tasks import TASK_WEIGHTS
+        tasks = ",".join(TASK_WEIGHTS)
+    jobs = [(t, seeds, perception, p, room, oracle) for p in profiles.split(",") for t in tasks.split(",") if t]
+    print(f"{len(jobs)} jobs on up to {containers} CPU containers", flush=True)
+    eps = []
+    for res in run_task.with_options(max_containers=containers).starmap(jobs, order_outputs=False):
+        eps += res
+        for e in res:
+            if "error" in e:
+                print(f"ERROR {e['task']} [{e['profile']}]: {e['error']}", flush=True)
+        eps_ok = [e for e in res if "error" not in e]
+        if eps_ok:
+            ok = sum(e["success"] for e in eps_ok)
+            print(f"{eps_ok[0]['task']:32s} [{eps_ok[0]['profile']}] {ok}/{len(eps_ok)}", flush=True)
+    save.remote(name, [json.dumps(e, default=str) for e in eps])
+    good = [e for e in eps if "error" not in e]
+    table = collections.defaultdict(lambda: collections.Counter())
+    for e in good:
+        table[e["task"]][e["profile"] + "_n"] += 1
+        table[e["task"]][e["profile"] + "_ok"] += int(e["success"])
+    profs = sorted({e["profile"] for e in good})
+    print("\nTASK".ljust(34) + "".join(f"{p:>12s}" for p in profs))
+    for t in sorted(table):
+        print(t.ljust(33) + "".join(f"{table[t][p + '_ok']:>6d}/{table[t][p + '_n']:<5d}" for p in profs))
+    for p in profs:
+        n = sum(table[t][p + "_n"] for t in table)
+        k = sum(table[t][p + "_ok"] for t in table)
+        print(f"TOTAL {p}: {k}/{n} = {100 * k / max(n, 1):.1f}%  mean score "
+              f"{sum(e['score'] for e in good if e['profile'] == p) / max(n, 1):.1f}")
+    print("\nFAILURES")
+    for e in good:
+        if not e["success"]:
+            print(f"  {e['task']} seed={e['seed']} [{e['profile']}] room={e.get('room')} steps={e['steps']}: "
+                  f"{e['diagnosis']} | step0={e.get('step0')} calls={e.get('calls')} | {e['instruction']!r}")
+            for n in e.get("notes", [])[:6]:
+                print(f"        {n}")
+    kinds = collections.Counter(e["diagnosis"].split(":")[0] for e in good if not e["success"])
+    print("\nfailure kinds:", dict(kinds))

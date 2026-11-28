@@ -79,6 +79,8 @@ def gen_group(jobs: list[dict]) -> list[str]:
                "--seed-start", str(j["seed_start"]), "--out", tmp, "--n-hover", str(j["n_hover"]),
                "--p-seated", str(j["p_seated"]), "--p-wide", str(j["p_wide"]),
                "--log-prefix", f"[{j['task']}:{j['seed_start']}] ", "--expert-views", str(j.get("expert_views", 0))]
+        if j.get("home_views"):
+            cmd += ["--home-views", str(j["home_views"])]
         if j.get("profile_dir"):
             cmd += ["--profile-dir", j["profile_dir"]]
         procs.append((j, tmp, subprocess.Popen(cmd, cwd="/root")))
@@ -114,7 +116,8 @@ def orchestrate(groups: list[list[dict]], workers: int) -> int:
 @app.local_entrypoint()
 def main(name: str = "pv1", seeds_per_task: int = 500, chunk: int = 250, seed_start: int = 500_000,
          workers: int = 3, procs: int = 3, n_hover: int = 4, p_seated: float = 0.3, p_wide: float = 0.5,
-         tasks: str = "", spawn: bool = True, expert_views: int = 0, profile_dir: str = "") -> None:
+         tasks: str = "", spawn: bool = True, expert_views: int = 0, profile_dir: str = "",
+         home_views: int = 0) -> None:
     sys.path.insert(0, str(REPO))
     from datagen.tasks import TASK_WEIGHTS
 
@@ -125,6 +128,7 @@ def main(name: str = "pv1", seeds_per_task: int = 500, chunk: int = 250, seed_st
             s0 = seed_start + ti * 20_000 + k
             jobs.append(dict(task=t, seed_start=s0, n=min(chunk, seeds_per_task - k), n_hover=n_hover,
                              p_seated=p_seated, p_wide=p_wide, expert_views=expert_views, profile_dir=profile_dir,
+                             home_views=home_views,
                              out=f"data/{name}/{t}__{s0}.pkl"))
     groups = [jobs[i:i + procs] for i in range(0, len(jobs), procs)]
     print(f"{len(jobs)} jobs in {len(groups)} groups on up to {workers} T4 containers -> {VOLUME_NAME}:data/{name}")

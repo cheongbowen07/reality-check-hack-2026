@@ -61,7 +61,10 @@ class RCScriptedPolicy(Policy):
             self.world.refine_part = self._refine_part
         if hasattr(self.estimator, "refine_fixture") and os.environ.get("RC_REFINE", "1") == "1":
             self.world.refine_fixture = self._refine_fixture
-        self.expert = Expert(self.world, vary=False, speed=float(os.environ.get("RC_SPEED", "1.0")))
+        from policy.safety import SafetyLimits
+        self.safety = SafetyLimits()  # last line of defence against protective stops (SAFETY.md)
+        self.expert = Expert(self.world, vary=False, speed=float(os.environ.get("RC_SPEED", "1.0")),
+                             fast=os.environ.get("RC_FAST", "0") == "1")
         self.chunk = max(1, min(16, CHUNK))
         self._episode: Any = None
         self._last_obs: dict | None = None
@@ -217,8 +220,12 @@ class RCScriptedPolicy(Policy):
                 if actions:
                     break  # the next call brings fresh proprio
                 continue
-            self.world.apply(a.values)
-            actions.append({"type": "joint_delta", "values": [float(v) for v in a.values],
+            # The planner already limits flange speed and stays inside the box; this guard only bites if
+            # it ever would not. A shrunk step makes the plan lag, and the expert's next delta (always
+            # computed against the tracked target) catches up.
+            values = self.safety.safe_step(self.world.target, np.asarray(a.values, float))
+            self.world.apply(values)
+            actions.append({"type": "joint_delta", "values": [float(v) for v in values],
                             "gripper": float(a.gripper)})
         if not actions:
             grip = float(getattr(self.expert, "grip", 1.0))

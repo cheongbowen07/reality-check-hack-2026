@@ -7,11 +7,12 @@ Context for Claude Code sessions in this repo. Our team's entry for **Reality Ch
 **Hard deadline: Sun 29 Nov, 12:30 London** (submissions close, team rosters lock).
 
 ## Source of truth: the participant pack
-The official participant pack is unzipped at `pack/reality-check-practice/` (gitignored; source zip `pack/reality-check-contestant-pack.zip`, from the portal's "Download participant pack" link, published commit in `PUBLISHED_FROM`). **When in doubt, read the pack, not this file.** Read in this order:
+The official participant pack is unzipped at `pack/reality-check-practice/` (gitignored; source zip `pack/reality-check-contestant-pack.zip`, from the portal's "Download participant pack" link, published commit in `PUBLISHED_FROM`; current pack: a4979fc, published 28 Nov 14:52, which added SAFETY.md). **When in doubt, read the pack, not this file.** Read in this order:
 
 1. `pack/reality-check-practice/AGENTS.md` (written for coding agents; start here)
 2. `contestants/README.md` (event at a glance)
 3. `contestants/RULES.md` (approach, tasks, parts, scoring, action limits, all numeric limits)
+3b. `contestants/SAFETY.md` (real-arm safety limits; breaking one ends the repetition as a protective stop) **NEW 28 Nov**
 4. `docs/api.md` (policy HTTP contract: request, response, timing, how actions move the arm)
 5. `contestants/SUBMIT.md` (repo layout, manifest, weights rules, failure codes)
 6. `starter/README.md` (the template our policy repo starts from)
@@ -56,9 +57,18 @@ So: **finishing reliably dominates** (70 vs <15), then precision, then speed. Ge
   - `{"type": "action_chunk", "actions": [1-16 joint_delta]}` (each element = one 20 Hz step)
   - `Policy.act()` returns just the `action` object.
 - **How actions move the arm**: deltas add to a commanded joint **target** (not to `joint_pos`). Target starts at `HOME_Q = [-2.932028, -1.278959, -2.076159, -1.365526, 1.570474, 0.615173307]`. Gripper is an absolute target (0 closed, 1 open), not summed. Servo uses a 0.1 s lookahead, so `joint_pos` lags.
-- **Limits** (clamped, and counted on results): +-0.05 rad per joint per step (1 rad/s); joint targets +-2*pi, elbow +-160 deg; TCP and elbow speed 1.5 m/s (whole step scaled down). Force/momentum/power only measured. Malformed response = one held (zero) step; invalid chunk applies nothing. Response > 2 MiB ends the rep.
+- **Limits** (clamped, and counted on results): +-0.05 rad per joint per step (1 rad/s); joint targets +-2*pi, elbow +-160 deg; TCP and elbow speed 1.5 m/s (whole step scaled down). Force/momentum/power only measured. **Plus the protective-stop safety limits below, which are not clamped: they end the repetition.** Malformed response = one held (zero) step; invalid chunk applies nothing. Response > 2 MiB ends the rep.
 - **Timing budget**: 90 s cumulative `/act` time per repetition (transport included, sim time excluded), one attempt per call, no retries. At 1 action/call that's 75 ms per call; with 16-action chunks, 1.2 s per call. **Use action chunks.**
 - For our own IK: `engine/rc_engine/embodiment.py` + mujoco 4.0.1 in the image gives the sim's kinematics. Default IK branch with the tool horizontal ~15 cm above the table hits the table with the wrist-1 capsule. At home pose the gripper can hide parts from the left camera.
+
+## Safety limits: protective stop (NEW in the 28 Nov 14:52 pack, see `contestants/SAFETY.md`)
+The simulator now enforces the real UR12e's safety configuration **in practice and in judged runs** (it used to be opt-in). The first 50 ms step that breaks one of these ends the repetition: unsuccessful, scored on the state reached, `end_reason: "protective_stop"`, rest of the chunk not applied. `/step` `info.protective_stop = {limit, value, step}` says which.
+- **Safety box** (robot base frame, +x toward the table, +y robot's left, z up; tabletop z = -0.187): every UR joint origin (shoulder, upper arm, forearm, wrist 1-3, flange/tool0; not the gripper fingers) must stay in z >= -0.20, -0.60 <= y <= 0.45, -0.50 <= x <= 0.95. No top plane.
+- **J1** (shoulder pan) within HOME +- 90 deg = [-258, -78] deg. **J3** (elbow) within [-160, -30] deg: always bent the same way as HOME, never straight. (The older "elbow +-160 deg" clamp still exists, but J3 > -30 deg is now a stop.)
+- **Flange speed <= 0.6 m/s** (tool0 origin, instantaneous). Not scaled for you. The 0.05 rad/step clamp does NOT keep under it: one 0.05 rad elbow step at HOME is ~0.72 m/s; at long reach 0.02-0.03 rad on a few joints can exceed it.
+- Pack advice: keep one IK branch (elbow bent as at HOME), reorient with wrist 3, grasp at whichever of yaw / yaw+180 deg is nearer; with the tool level wrist 2 is ~0.35 m behind the grasp point, so level approaches near the table's left/right edges can hit a plane.
+- **`policy/safety.py` (`SafetyLimits`)** implements all of this with the exact kinematics in `policy/perception/robot_kin.xml`: `safe_step(q, dq)` returns a delta that clamps to 0.05 rad, keeps J1/J3 in range (2 deg margin), scales the step so the flange stays under 0.45 m/s (`RC_MAX_TCP_SPEED`), and shrinks steps that would push a joint origin within 2 cm of a box plane; `track(q, target)` does the same toward an absolute target; `check(q)` names a violated limit. ~50 us per call. **Every policy must send its deltas through it** (q = the commanded target the delta is added to). `policy/smolvla_policy.py` already does.
+- Other 28 Nov changes: goal images are now rendered with the arm at HOME (as the real final photographs them); the leaderboard shows team names; KNOWN-ISSUES KSI-031 covers protective stops.
 
 ## Submission rules (see `contestants/SUBMIT.md`)
 - Submit on the portal's **Policy runs** page: public GitHub repo URL + branch/tag/commit, and our own **public, ungated HF model repo** + optional revision.

@@ -234,8 +234,35 @@ def gen_scene(env, task_id: str, seed: int, variation_name: str, room: str | Non
     return scene
 
 
+def home_views(env, kind: str) -> list[dict]:
+    """The arm teleported to HOME (gripper as it is), the three cameras rendered, the state restored: the
+    views a policy gets when it goes home and looks again mid-episode."""
+    from rc_engine.embodiment import HOME_Q
+
+    qpos, qvel = env.data.qpos.copy(), env.data.qvel.copy()
+    env.data.qpos[:6] = HOME_Q
+    mujoco.mj_forward(env.model, env.data)
+    parts = part_labels(env)
+    out = [view_record(env, cam, kind, parts) for cam in ("wrist", "left", "right")]
+    env.data.qpos[:], env.data.qvel[:] = qpos, qvel
+    mujoco.mj_forward(env.model, env.data)
+    return out
+
+
+def _settled_open(env) -> bool:
+    d = env.data
+    grip = (d.qpos[env.grip_qadr] - env.grip_closed_q) / (env.grip_open_q - env.grip_closed_q)
+    if grip < 0.8:
+        return False
+    for name in parts_in_play(env):
+        b = env.part_body[name]
+        if d.xpos[b][2] > 0.16 or np.linalg.norm(d.cvel[b][3:]) > 0.05:
+            return False
+    return True
+
+
 def gen_expert_scene(env, task_id: str, seed: int, variation_name: str, room: str | None,
-                     rng: np.random.Generator, max_views: int, max_steps: int = 1200) -> dict:
+                     rng: np.random.Generator, max_views: int, max_steps: int = 1200, n_home: int = 0) -> dict:
     """Step-0 views, then the scripted expert runs the episode and the wrist camera is sampled every
     15-50 steps (pre-grasp hovers, carrying, placing, seated parts: the views a mid-episode refinement sees)."""
     from datagen.expert import Expert
@@ -253,21 +280,36 @@ def gen_expert_scene(env, task_id: str, seed: int, variation_name: str, room: st
     expert = Expert(env, rng=np.random.default_rng(seed))
     expert.reset()
     nxt = int(rng.integers(10, 40))
-    steps, n = 0, 0
-    while steps < max_steps and n < max_views:
+    nxt_home = int(rng.integers(60, 200))
+    steps, n, nh = 0, 0, 0
+    while steps < max_steps and (n < max_views or nh < n_home):
         a = expert.act()
         if a is None:
             break
         res = env.step(a)
         steps += 1
-        if steps >= nxt:
+        if n < max_views and steps >= nxt:
             v = view_record(env, "wrist", "expert", part_labels(env))
             v["step"] = steps
             scene["views"].append(v)
             n += 1
             nxt = steps + int(rng.integers(15, 50))
+        if nh < n_home - 1 and steps >= nxt_home and _settled_open(env):
+            for v in home_views(env, "home_mid"):
+                v["step"] = steps
+                scene["views"].append(v)
+            nh += 1
+            nxt_home = steps + int(rng.integers(80, 250))
         if res.done:
             break
+    if n_home > 0:  # and once at the end (finished, failed or out of time): parts placed, dropped, knocked
+        for _ in range(30):  # let a just-released part come to rest
+            if _settled_open(env):
+                break
+            mujoco.mj_step(env.model, env.data)
+        for v in home_views(env, "home_mid"):
+            v["step"] = steps
+            scene["views"].append(v)
     scene["expert"] = dict(steps=steps, success=bool(env.last_eval is not None and env.hold > 0),
                            failed=expert.failed, reason=expert.reason)
     return scene
@@ -283,7 +325,7 @@ def pick_variation(seed: int, p_wide: float) -> tuple[str, str | None]:
 
 def generate(task_id: str, seeds: list[int], out: str, n_hover: int = 4, p_seated: float = 0.3,
              p_wide: float = 0.5, overlay_dir: str | None = None, log_prefix: str = "",
-             expert_views: int = 0, profile_dir: str | None = None) -> dict:
+             expert_views: int = 0, profile_dir: str | None = None, home_views_n: int = 0) -> dict:
     from rc_engine.tasks import variation
 
     if variation.eval_profile() is None:
@@ -297,8 +339,8 @@ def generate(task_id: str, seeds: list[int], out: str, n_hover: int = 4, p_seate
         rng = np.random.default_rng(seed * 7919 + 17)
         try:
             t1 = time.time()
-            if expert_views > 0:
-                sc = gen_expert_scene(env, task_id, seed, var, room, rng, expert_views)
+            if expert_views > 0 or home_views_n > 0:
+                sc = gen_expert_scene(env, task_id, seed, var, room, rng, expert_views, n_home=home_views_n)
             else:
                 sc = gen_scene(env, task_id, seed, var, room, rng, n_hover, p_seated)
             scenes.append(sc)
@@ -365,10 +407,12 @@ def main(argv=None) -> None:
     p.add_argument("--log-prefix", default="")
     p.add_argument("--expert-views", type=int, default=0, help="run the scripted expert, sample this many wrist views")
     p.add_argument("--profile-dir", default=None, help="folder holding profiles/eval.json (default perception/)")
+    p.add_argument("--home-views", type=int, default=0,
+                   help="with the expert: up to this many mid-episode HOME looks (3 cameras each), the last at the end")
     a = p.parse_args(argv)
     seeds = list(range(a.seed_start, a.seed_start + a.seeds))
     generate(a.task, seeds, a.out, a.n_hover, a.p_seated, a.p_wide, a.overlay_dir, a.log_prefix, a.expert_views,
-             a.profile_dir)
+             a.profile_dir, a.home_views)
 
 
 if __name__ == "__main__":

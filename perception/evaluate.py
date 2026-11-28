@@ -49,13 +49,31 @@ def gt_info(p: dict) -> dict:
     return d
 
 
-def eval_step0(est: SceneEstimator, sc: dict, rec: dict) -> None:
-    views = {v["cam"]: v for v in sc["views"] if v["kind"] == "step0"}
+def eval_home(est: SceneEstimator, sc: dict, rec: dict) -> None:
+    """Mid-episode HOME looks (3 cameras, parts placed / dropped): the same metrics as step 0, prefixed hm_."""
+    groups: dict = defaultdict(dict)
+    for v in sc["views"]:
+        if v["kind"] == "home_mid":
+            groups[v.get("step")][v["cam"]] = v
+    for views in groups.values():
+        if len(views) == 3:
+            sub: dict = defaultdict(list)
+            eval_step0(est, sc, sub, views)
+            for k, val in sub.items():
+                rec["hm_" + k].extend(val)
+
+
+def eval_step0(est: SceneEstimator, sc: dict, rec: dict, views: dict | None = None) -> None:
+    views = views or {v["cam"]: v for v in sc["views"] if v["kind"] == "step0"}
     imgs = {n: rgb(v) for n, v in views.items()}
     t0 = time.perf_counter()
     scene = est.estimate(imgs, {"joint_pos": views["wrist"]["q"]})
     rec["lat_estimate"].append(time.perf_counter() - t0)
     rec["lat_net"].append(scene.timing["net"])
+    rec["real_mode_fired"].append(bool(scene.timing.get("real_mode", 0)))
+    if est.last_real_probs:
+        rec["p_real_max"].append(max(est.last_real_probs.values()))
+        rec["p_real_2nd"].append(sorted(est.last_real_probs.values())[-2])
     fx = sc["fixture"]
     rec["fix_xy_mm"].append(1000 * math.hypot(scene.fixture[0] - fx[0], scene.fixture[1] - fx[1]))
     rec["fix_yaw_deg"].append(math.degrees(angdiff(scene.fixture[2], fx[2], 2 * math.pi)))
@@ -171,7 +189,8 @@ def summarize(rec: dict) -> dict:
         if not v or isinstance(v[0], str):
             continue
         a = np.asarray(v, float)
-        if a.dtype == bool or set(np.unique(a)) <= {0.0, 1.0} and (k.startswith(("det", "pid", "kind", "state", "rf_found", "rf_pid", "rx_found", "rx_pid", "rf_fix_found", "rx_fix_found"))):
+        if a.dtype == bool or set(np.unique(a)) <= {0.0, 1.0} and (k.startswith(("det", "pid", "kind", "state", "rf_found", "rf_pid", "rx_found", "rx_pid", "rf_fix_found", "rx_fix_found",
+                                       "hm_det", "hm_pid", "hm_kind", "hm_state", "real_mode", "hm_real_mode"))):
             out[k] = dict(rate=round(float(a.mean()), 4), n=len(a))
         else:
             out[k] = dict(mean=round(float(a.mean()), 2), median=round(float(np.median(a)), 2),
@@ -191,6 +210,7 @@ def run(est: SceneEstimator, paths: list[str], limit: int = 0, hover: bool = Tru
             keys = ["all", f"room={sc['room']}", f"var={sc['variation']}"]
             rec: dict = defaultdict(list)
             eval_step0(est, sc, rec)
+            eval_home(est, sc, rec)
             if hover:
                 eval_hover(est, sc, rec, rng)
             for k in keys:

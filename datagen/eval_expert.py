@@ -35,6 +35,10 @@ def run(env, expert, seed: int, max_steps: int = 1200, options: dict | None = No
         steps += 1
         if res.done:
             success, score = bool(res.success), float(res.score)
+            stop = (getattr(res, "limits", None) or {}).get("protective_stop")
+            if stop:
+                return {"seed": seed, "success": False, "steps": steps, "score": score, "failed": True,
+                        "reason": f"PROTECTIVE STOP {stop['limit']}={stop['value']}"}
             break
     if not success and env.last_eval is not None:
         ev = env.last_eval

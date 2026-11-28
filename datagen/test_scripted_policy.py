@@ -61,9 +61,12 @@ class Oracle:
         return self._jitter(*env.part_pose(name))
 
 
+PROFILE = {"profile": "public"}
+
+
 def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> dict:
     from datagen.expert import JointDelta
-    raw = env.reset(seed, {"profile": "public"})
+    raw = env.reset(seed, dict(PROFILE))
     step, success, score = 0, False, 0.0
     t_policy = 0.0
     while step < max_steps:
@@ -82,6 +85,9 @@ def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> 
             step += 1
             if res.done or step >= max_steps:
                 success, score, done = bool(res.success), float(res.score), True
+                stop = (getattr(res, "limits", None) or {}).get("protective_stop")
+                if stop:
+                    policy.expert.reason = f"PROTECTIVE STOP {stop['limit']}={stop['value']}"
                 break
         if done:
             break
@@ -100,7 +106,13 @@ def main() -> None:
     ap.add_argument("--noise", type=float, default=0.0, help="oracle position noise, mm (std)")
     ap.add_argument("--noise-deg", type=float, default=0.0, help="oracle yaw noise, degrees (std)")
     ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--profile", default="public", choices=["public", "wide"])
     args = ap.parse_args()
+    if args.profile == "wide":
+        from rc_engine.tasks import variation
+        variation.load_eval_profile("datagen")  # before any env is built
+        PROFILE.clear()
+        PROFILE["profile"] = "eval"
     catalog = {}
     try:
         from datagen.tasks import task_catalog

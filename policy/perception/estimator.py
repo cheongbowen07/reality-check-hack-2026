@@ -99,6 +99,7 @@ class PartEstimate:
     tip: np.ndarray | None = None  # bolt shank end (world)
     detections: list = field(default_factory=list, repr=False)
     name: str = ""
+    ht_ok: bool = True  # bolts: head and tip consistent with the bolt's length
 
     @property
     def position(self) -> np.ndarray:  # the planner's names (env.part_pose conventions)
@@ -146,6 +147,9 @@ class SceneEstimator:
     def __init__(self, net, device, kin: RobotKin, half: bool = True) -> None:
         self.net, self.device, self.kin, self.half = net, device, kin, half
         self._last_fix_inliers = 0
+        self.domain = None  # optional real-vs-sim classifier (domain.pt): real-arm mode, see estimate()
+        self.real_mode = False
+        self.last_real_probs: dict[str, float] = {}
 
     # ------------------------------------------------------------------ loading
 
@@ -167,6 +171,15 @@ class SceneEstimator:
         if dev.type == "cuda":
             net = net.to(memory_format=torch.channels_last)
         est = cls(net, dev, RobotKin(), half=dev.type == "cuda")
+        if (root / "domain.pt").exists() and (root / "domain.json").exists():
+            import timm
+
+            dcfg = json.loads((root / "domain.json").read_text())
+            dnet = timm.create_model(dcfg["arch"], pretrained=False, num_classes=1)
+            dsd = torch.load(root / "domain.pt", map_location="cpu", weights_only=True)
+            dnet.load_state_dict({k: v.float() if v.is_floating_point() else v for k, v in dsd.items()})
+            est.domain = dnet.eval().to(dev)
+            est.domain_size = (int(dcfg["w"]), int(dcfg["h"]))
         est.warmup()
         return est
 
@@ -378,7 +391,11 @@ class SceneEstimator:
         except np.linalg.LinAlgError:
             return obs[0][1]
 
-    def _associate(self, dets_by_cam: dict[str, list[Detection]], order: list[str]) -> list[list[Detection]]:
+    def _associate(self, dets_by_cam: dict[str, list[Detection]], order: list[str],
+                   cams: dict[str, Camera] | None = None) -> list[list[Detection]]:
+        """Greedy per-view assignment of detections to clusters (Hungarian within a view). A detection joins a
+        cluster of the same kind if its camera ray passes near the cluster's point (a ray test, so a side
+        view's height error along the ray does not break the match), or, without cameras, by xy distance."""
         from scipy.optimize import linear_sum_assignment
 
         clusters: list[list[Detection]] = []
@@ -390,15 +407,22 @@ class SceneEstimator:
                 clusters = [[d] for d in dets]
                 continue
             C = np.full((len(dets), len(clusters)), 1e3)
-            gate = 0.035 if cname == "wrist" else 0.06
+            cam = cams.get(cname) if cams else None
             for i, d in enumerate(dets):
-                kd = _kind_vec(d.cls)
+                kd = int(np.argmax(_kind_vec(d.cls)))
+                ray = G.pixel_ray(d.uv[None], cam.pos, cam.R, cam.fovy)[0] if cam is not None else None
                 for j, cl in enumerate(clusters):
-                    Xc = np.mean([e.X for e in cl], axis=0)
-                    dist = float(np.linalg.norm(d.X[:2] - Xc[:2]))
-                    kc = sum(_kind_vec(e.cls) for e in cl)
-                    if dist < gate and int(np.argmax(kd)) == int(np.argmax(kc)):
-                        C[i, j] = dist
+                    if kd != int(np.argmax(sum(_kind_vec(e.cls) for e in cl))):
+                        continue
+                    Xc = _cluster_point(cl)
+                    dxy = float(np.linalg.norm(d.X[:2] - Xc[:2]))
+                    if ray is not None:
+                        v = Xc - cam.pos
+                        perp = float(np.linalg.norm(v - (v @ ray) * ray))
+                        if perp < 0.025 and dxy < 0.15:
+                            C[i, j] = perp
+                    elif dxy < (0.035 if cname == "wrist" else 0.06):
+                        C[i, j] = dxy
             ri, ci = linear_sum_assignment(C)
             used = set()
             for i, j in zip(ri, ci):
@@ -407,6 +431,18 @@ class SceneEstimator:
                     used.add(i)
             clusters += [[d] for i, d in enumerate(dets) if i not in used]
         return clusters
+
+    @staticmethod
+    def _merge_duplicates(parts: list["PartEstimate"]) -> list["PartEstimate"]:
+        """Two estimates of the same kind closer than 2.5 cm are one part (spawned parts are farther apart):
+        keep the more confident one."""
+        parts = sorted(parts, key=lambda p: -p.confidence)
+        keep: list[PartEstimate] = []
+        for p in parts:
+            if any(q.kind == p.kind and np.linalg.norm(q.pos[:2] - p.pos[:2]) < 0.025 for q in keep):
+                continue
+            keep.append(p)
+        return keep
 
     def _part_from_cluster(self, cl: list[Detection], cams: dict[str, Camera]) -> PartEstimate:
         wv = {"wrist": 2.0, "right": 1.0, "left": 0.8}
@@ -429,17 +465,30 @@ class SceneEstimator:
                 h, t = self._fuse_point(heads), self._fuse_point(tips)
                 ax = h - t
                 L = G.bolt_head_x(pid) - G.bolt_tip_x(pid)
-                if np.linalg.norm(ax) > 0.3 * L:
-                    ax = ax / np.linalg.norm(ax)
-                    # body origin: from the fused centre, the head and the tip (three estimates of one point)
-                    o_h = h - ax * G.bolt_head_x(pid)
-                    o_t = t - ax * G.bolt_tip_x(pid)
-                    est.pos = (pos + o_h + o_t) / 3.0
-                    if state == "lying":  # lying bolts rest on the table: axis horizontal (head slightly up)
-                        pass
+                n = float(np.linalg.norm(ax))
+                # head-tip distance must match the bolt; if not, an end point is wrong (occluded by a finger,
+                # snapped to another bolt): keep the centre detection for the position
+                est.ht_ok = abs(n - L) < max(0.008, 0.2 * L)
+                if n > 0.3 * L:
+                    ax = ax / n
+                    if est.ht_ok:
+                        o_h = h - ax * G.bolt_head_x(pid)
+                        o_t = t - ax * G.bolt_tip_x(pid)
+                        c3 = [pos, o_h, o_t]
+                        pairs = [(0, 1), (0, 2), (1, 2)]
+                        dist = [float(np.linalg.norm(c3[a] - c3[b])) for a, b in pairs]
+                        if max(dist) > 0.006:  # one estimate disagrees: average the two that agree
+                            a, b = pairs[int(np.argmin(dist))]
+                            est.pos = 0.5 * (c3[a] + c3[b])
+                        else:
+                            est.pos = (pos + o_h + o_t) / 3.0
                     est.rot = G.rot_from_axis(ax)
                     est.head, est.tip = est.pos + ax * G.bolt_head_x(pid), est.pos + ax * G.bolt_tip_x(pid)
                     est.yaw = math.atan2(ax[1], ax[0])
+                else:
+                    est.ht_ok = False
+            else:
+                est.ht_ok = False
             est.state = state
         elif kind == "nut":
             si = int(np.argmax(st[:3]))
@@ -472,8 +521,100 @@ class SceneEstimator:
             cams[n] = Camera(n, pos.copy(), Rn.copy(), G.SIDE_FOVY, False)
         return cams
 
+    # ------------------------------------------------------------------ real-arm mode
+    # On the real cell the wrist camera model (FK + the sim's bracket) is ~5 cm off, so wrist-camera localisation
+    # cannot be trusted there. A real-vs-sim image classifier (domain.pt, optional) switches to: fixture at its
+    # nominal pose (the real final fixes it there), side cameras solved against it, parts from the side views
+    # only, and no wrist refinement. It switches only when P(real) > REAL_THR in at least 2 cameras; without
+    # domain.pt it never switches. RC_PERCEPTION_REAL=0/1 forces it off/on (testing).
+    REAL_THR = 0.99
+
+    def real_probs(self, images: dict[str, np.ndarray]) -> dict[str, float]:
+        import torch
+        from PIL import Image
+
+        if self.domain is None:
+            return {}
+        names = [n for n in ("wrist", "left", "right") if n in images]
+        w, h = self.domain_size
+        x = np.stack([np.asarray(Image.fromarray(np.asarray(images[n])).resize((w, h), Image.BILINEAR)) for n in names])
+        t = torch.from_numpy(x).to(self.device).permute(0, 3, 1, 2).float().div_(255.0)
+        mean = torch.tensor([0.485, 0.456, 0.406], device=self.device).view(1, 3, 1, 1)
+        std = torch.tensor([0.229, 0.224, 0.225], device=self.device).view(1, 3, 1, 1)
+        with torch.no_grad():
+            p = torch.sigmoid(self.domain((t - mean) / std).float()).squeeze(1).cpu().numpy()
+        return {n: float(v) for n, v in zip(names, p)}
+
+    def _detect_real(self, images: dict[str, np.ndarray]) -> bool:
+        import os
+
+        force = os.environ.get("RC_PERCEPTION_REAL", "auto")
+        if force in ("0", "1"):
+            return force == "1"
+        self.last_real_probs = self.real_probs(images)
+        return sum(1 for v in self.last_real_probs.values() if v > self.REAL_THR) >= 2
+
+    def _solve_cams_fixed(self, obs: list, pose) -> dict[str, Camera]:
+        """Side cameras' 6-DoF corrections (with the jitter prior) from fixture keypoints at a KNOWN pose."""
+        from scipy.optimize import least_squares
+
+        kp = G.fixture_keypoints_world(pose)
+        out = {}
+        for name in sorted({o[0].name for o in obs}):
+            o_c = [o for o in obs if o[0].name == name]
+            c = o_c[0][0]
+            if len(o_c) < 3:
+                out[name] = c
+                continue
+
+            def resid(d, c=c, o_c=o_c):
+                pos, R = c.pos + d[:3], c.R @ _rodrigues(d[3:])
+                r = []
+                for _, k, uv, s in o_c:
+                    pr, _ = G.project(kp[k:k + 1], pos, R, c.fovy)
+                    r.extend(((pr[0] - uv) / 1.5 * math.sqrt(s)).tolist())
+                r.extend((d[:3] / 0.03).tolist())
+                r.extend((d[3:] / math.radians(3.0)).tolist())
+                return np.array(r)
+
+            sol = least_squares(resid, np.zeros(6), loss="soft_l1", f_scale=2.0, max_nfev=200)
+            d = sol.x
+            out[name] = Camera(name, c.pos + d[:3], c.R @ _rodrigues(d[3:]), c.fovy, False)
+        return out
+
+    def _estimate_real(self, images: dict[str, np.ndarray], proprio: dict) -> Scene:
+        t0 = time.perf_counter()
+        names = [n for n in ("left", "right") if n in images]
+        hm, reg = self._infer([images[n] for n in names])
+        t1 = time.perf_counter()
+        cams = self.cameras(proprio["joint_pos"])
+        pose = tuple(G.FIXTURE_NOMINAL)
+        fix_obs, dets = [], {}
+        for i, n in enumerate(names):
+            f, d = self._decode(hm[i], reg[i], cams[n])
+            fix_obs += [(cams[n], k, uv, s) for k, uv, s in f]
+            dets[n] = d
+        cams.update(self._solve_cams_fixed(fix_obs, pose))
+        for n in names:
+            for d in dets.get(n, []):
+                c = cams[n]
+                d.X = G.ray_plane_z(d.uv[None], d.z, c.pos, c.R, c.fovy)[0]
+        clusters = self._associate(dets, ["right", "left"], cams)
+        parts = [self._part_from_cluster(cl, cams) for cl in clusters]
+        parts = [p for p in parts if p.pos[2] > -0.05 and p.confidence >= self.MIN_CONF]
+        parts = self._merge_duplicates(parts)
+        parts.sort(key=lambda p: -p.confidence)
+        for i, p in enumerate(parts):
+            p.name = f"p{i}_{p.part_id}"
+        return Scene(fixture=pose, fixture_conf=0.5, parts=parts, cameras=cams, seats=G.seats_world(pose),
+                     timing={"net": t1 - t0, "geometry": time.perf_counter() - t1, "real_mode": 1.0,
+                             **{f"p_real_{k}": v for k, v in self.last_real_probs.items()}})
+
     def estimate(self, images: dict[str, np.ndarray], proprio: dict, obs: dict | None = None,
                  solve_cams: bool = True) -> Scene:
+        self.real_mode = self._detect_real(images) if len(images) >= 2 else self.real_mode
+        if self.real_mode:
+            return self._estimate_real(images, proprio)
         t0 = time.perf_counter()
         names = [n for n in ("wrist", "left", "right") if n in images]
         hm, reg = self._infer([images[n] for n in names])
@@ -491,9 +632,10 @@ class SceneEstimator:
             for d in dets.get(n, []):
                 c = cams[n]
                 d.X = G.ray_plane_z(d.uv[None], d.z, c.pos, c.R, c.fovy)[0]
-        clusters = self._associate(dets, ["wrist", "right", "left"])
+        clusters = self._associate(dets, ["wrist", "right", "left"], cams)
         parts = [self._part_from_cluster(cl, cams) for cl in clusters]
         parts = [p for p in parts if p.pos[2] > -0.05 and p.confidence >= self.MIN_CONF]
+        parts = self._merge_duplicates(parts)
         parts.sort(key=lambda p: -p.confidence)
         for i, p in enumerate(parts):
             p.name = f"p{i}_{p.part_id}"
@@ -568,6 +710,8 @@ class SceneEstimator:
     def refine_part(self, images: dict[str, np.ndarray], proprio: dict, part_id: str, prior_position,
                     prior_rotation=None, max_dist: float = 0.04) -> tuple[np.ndarray, np.ndarray] | None:
         """Wrist-camera re-estimate of one part (TCP hovering above it). None if not found near the prior."""
+        if self.real_mode:
+            return None
         img = images.get("wrist") if isinstance(images, dict) else images
         if img is None:
             return None
@@ -576,14 +720,17 @@ class SceneEstimator:
         if e is None or e.confidence < 0.3:
             return None
         rot = e.rot
-        if e.kind == "washer" and prior_rotation is not None:
+        if prior_rotation is not None and (e.kind == "washer" or (e.kind == "bolt" and not e.ht_ok)):
             rot = np.asarray(prior_rotation, float)
         return e.pos.copy(), rot.copy()
 
     def refine_fixture(self, images: dict[str, np.ndarray], proprio: dict, prior_fixture,
-                       max_shift: float = 0.03, max_turn: float = math.radians(6)) -> tuple[float, float, float] | None:
+                       max_shift: float = 0.005, max_turn: float = math.radians(2)) -> tuple[float, float, float] | None:
         """Wrist-camera re-estimate of the fixture pose (hovering above a seat). None if too few keypoints
-        or the answer jumps implausibly far from the prior."""
+        or the answer jumps implausibly far from the prior (the step-0 fixture is good to ~1 mm, so a correct
+        refinement never moves it by more than a few mm; larger jumps are mis-detections)."""
+        if self.real_mode:
+            return None
         img = images.get("wrist") if isinstance(images, dict) else images
         if img is None:
             return None
@@ -597,6 +744,13 @@ class SceneEstimator:
 
 
 # ----------------------------------------------------------------------------- helpers
+
+def _cluster_point(cl: list) -> np.ndarray:
+    """A cluster's working position: its wrist detection's point if any (exact camera, near top-down), else the
+    mean of its single-view points."""
+    w = [d.X for d in cl if d.cam == "wrist"]
+    return np.mean(w if w else [d.X for d in cl], axis=0)
+
 
 def _peaks(P: np.ndarray, thr: float) -> list[tuple[int, int]]:
     """3x3 local maxima above thr, (y, x)."""

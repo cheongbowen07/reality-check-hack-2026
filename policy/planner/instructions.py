@@ -82,14 +82,19 @@ def _special_seats(t: str) -> tuple[str, list[_Mention]]:
 
     # "cover <hole> with the washer" -> "put the washer over <hole>"
     t = re.sub(r"\bcover (the [^,.]*?holes?(?: on the fixture)?) with the washer", r"put the washer over \1", t)
-    big_hole = r"(?:the )?(?:largest|biggest|widest|big|large|wide)(?:st)? hole(?: on the fixture)?"
+    big_hole = (r"(?:(?:the )?(?:largest|biggest|widest|big|large|wide)(?:st)? hole(?: on the fixture)?|"
+                r"the hole (?:for|that fits|that takes|matching) the (?:largest|biggest|longest|large|big|thickest) bolt)")
     t = sub(r"\b(?:over|on top of|across|onto|on|above)\s+" + big_hole, "washer_hole", {"hole": "max"}, t)
+    small_hole = r"the hole (?:for|that fits|that takes|matching) the (?:smallest|shortest|small|thinnest) bolt"
+    t = sub(r"\b(?:over|on top of|across|onto|on|above)\s+" + small_hole, "washer_hole", {"hole": "min"}, t)
     bolts_hole = (r"(?:the bolt's (?:matching )?hole|the hole (?:that )?(?:matches|fits|for) the bolt|"
                   r"the hole the bolt (?:fits|goes in|belongs in)|the hole that matches the bolt)")
     t = sub(r"\b(?:over|on top of|across|onto|on|above)\s+" + bolts_hole, "washer_hole", {"hole": "bolt"}, t)
     standing = (r"(?:the (?:standing|upright) bolt(?:'s shank)?|the bolt (?:that is )?standing(?: on its head)?|"
                 r"the bolt(?:'s shank)? standing on its head)(?:,? around its shank)?")
     t = sub(r"\b(?:over|onto|on|around|down)\s+" + standing, "washer_on_bolt", {}, t)
+    t = sub(r"\b(?:over|onto|on to|around|down over)\s+the\s+(?:upright\s+|standing\s+)?bolt(?:'s shank)?\b(?!'s)",
+            "washer_on_bolt", {}, t)
     t = sub(r"\b(?:through (?:the washer|it)|so (?:that )?its head rests on the washer|onto the washer|on the washer)\b",
             "through_washer", {}, t)
     return t, out
@@ -215,11 +220,13 @@ def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0)) -> list[
             elif m.text == "washer_hole":
                 if p.kind != "washer":
                     continue
-                if m.data.get("hole") == "bolt":
+                if m.data.get("hole") == "min":
+                    size = 16
+                elif m.data.get("hole") == "bolt":
                     bolt = next((q for q in sorted(parts, key=lambda q: -q.size)
                                  if q.kind == "bolt" and q.size in MAIN_SIZES["bolt"]), None)
                     size = bolt.size if bolt is not None else 30
-                else:
+                elif m.data.get("hole") == "max":
                     size = 30
                 g = Goal(p.name, f"bore_m{size}")
                 washer_goal = g
@@ -244,6 +251,11 @@ def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0)) -> list[
                     "pocket": f"hex_m{p.size}" if p.kind == "nut" else ""}.get(last_seat, "")
             if seat and not any(g.part == p.name for g in goals):
                 goals.append(Goal(p.name, seat))
+    # "Stand the bolt on its head in the tray" / "upright in the tray": the tray goal asks for it standing.
+    if re.search(r"\b(standing|stand|upright|on its head|head down|vertical(?:ly)?)\b", _norm(instruction)):
+        for g in goals:
+            if g.seat == "tray" and by_name.get(g.part) is not None and by_name[g.part].kind == "bolt":
+                g.pose = "standing"
     # A bolt standing on a washer: "...stand the bolt in that hole through the washer".
     if washer_goal is not None:
         for g in goals:

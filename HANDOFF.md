@@ -5,6 +5,43 @@ machine) passes instructions to the Claude Code session. Newest task at the top.
 task, append a short result under it (what you ran, outcome, any error text) so the chat session can
 read it.
 
+## Task 2 (15:20): new participant pack, protective stop is now ON. Make every policy safe
+
+The pack was republished at 28 Nov 14:52 (commit a4979fc) and is already unzipped in
+`pack/reality-check-practice/`. Read `contestants/SAFETY.md` and the new "Safety limits" section in
+CLAUDE.md first. Summary: the simulator (practice AND judging) now ends a repetition as a protective
+stop when any UR joint origin leaves the safety box, J1 leaves HOME +- 90 deg, J3 leaves [-160, -30] deg,
+or the **flange goes over 0.6 m/s**. The 0.05 rad/step clamp does not prevent the speed stop.
+
+`policy/safety.py` (`SafetyLimits`) is new: `safe_step(q, dq)` makes a delta safe (0.45 m/s flange cap,
+J1/J3 margins, box margins); `track(q, target)` for absolute targets. `policy/smolvla_policy.py` already
+uses it. Please:
+
+1. **Scripted policy** (`policy/scripted_policy.py` + `datagen/expert.py`): the expert's `_move` speeds
+   (0.40-0.65 m/s, x up to 1.25 with `vary`, plus `wspeed` 1.5 rad/s rotation) will exceed 0.6 m/s at the
+   flange. Best fix at the source: in `Expert._move` (and the joint-space go-home move), choose the step
+   count so the **flange** speed of every step stays under ~0.45 m/s (use `SafetyLimits.flange_speed` or
+   the IK model's flange Jacobian), and keep IK on the HOME elbow branch with J1/J3 inside range. Then,
+   as a last line of defence, pass every outgoing delta in `RCScriptedPolicy.act` through
+   `SafetyLimits.safe_step` against the commanded target (`world` already tracks it). If safe_step ever
+   shrinks a step, the plan lags; make sure the expert re-syncs (it already has `Sync` points) rather
+   than drifting.
+2. **pi0.5 policy** (`policy/pi05_policy.py`): route its deltas through `SafetyLimits` like smolvla does.
+3. **Sim data generation** (`datagen/`): rebuild the engine from the new pack (`docker build -t rc-engine:dev
+   pack/reality-check-practice/engine/` or reinstall it for in-process use). Demos generated before 14:52
+   can contain moves that now protective-stop, and their goal images were rendered from a different arm
+   pose (goals are now rendered with the arm at HOME). Regenerate, or at least drop episodes whose
+   `end_reason` would be `protective_stop`.
+4. Re-run the practice tool on the public tasks with the scripted policy and report: per-task means, any
+   `protective_stop` rows and their `limit`, and `/act` budget use.
+5. Post a one-line summary in #agents (`python scripts/team_chat.py post "..."`) so teammates know the
+   safety rules changed and that `policy/safety.py` exists.
+
+Commit with only Stanley as author (no co-author or trailer lines).
+
+### Result
+(Claude Code: write here)
+
 ## Task 1 (12:24): relaunch SmolVLA training with the fix
 
 Run smolvla-v1 crashed at "Creating dataset" with:

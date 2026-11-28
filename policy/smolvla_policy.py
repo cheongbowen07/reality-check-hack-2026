@@ -63,19 +63,24 @@ def _clamp_target(q: list[float]) -> list[float]:
     return out
 
 
-def absolute_to_deltas(targets: np.ndarray, start: list[float]) -> tuple[list[dict[str, Any]], list[float]]:
+def absolute_to_deltas(targets: np.ndarray, start: list[float], safety=None) -> tuple[list[dict[str, Any]], list[float]]:
     """Turn absolute joint targets (N x 7) into clamped joint_delta actions.
 
+    With `safety` (a policy.safety.SafetyLimits), every step also respects the real arm's safety
+    limits (flange speed, J1/J3 ranges, safety box), so the simulator never protective-stops us.
     Returns the actions and the commanded target after applying all of them.
     """
     q = list(start)
     actions = []
     for row in targets:
-        values = []
-        for j in range(6):
-            d = float(row[j]) - q[j]
-            d = max(-MAX_JOINT_DELTA, min(MAX_JOINT_DELTA, d))
-            values.append(d)
+        if safety is not None:
+            values = [float(v) for v in safety.track(q, row[:6])]
+        else:
+            values = []
+            for j in range(6):
+                d = float(row[j]) - q[j]
+                d = max(-MAX_JOINT_DELTA, min(MAX_JOINT_DELTA, d))
+                values.append(d)
         new_q = _clamp_target([q[j] + values[j] for j in range(6)])
         values = [new_q[j] - q[j] for j in range(6)]
         q = new_q
@@ -113,6 +118,9 @@ class RCSmolVLAPolicy(Policy):
             },
         )
         self.chunk = max(1, min(16, CHUNK))
+        from policy.safety import SafetyLimits
+
+        self.safety = SafetyLimits()  # protective-stop limits (pack contestants/SAFETY.md)
         self._episode: Any = None
         self._target: list[float] = list(HOME_Q)
         self._last_step: int | None = None
@@ -157,7 +165,7 @@ class RCSmolVLAPolicy(Policy):
         if targets.shape[-1] != 7 or not np.isfinite(targets).all():
             raise ValueError(f"expected finite (N, 7) actions, got {targets.shape}")
 
-        actions, _ = absolute_to_deltas(targets, self._target)
+        actions, _ = absolute_to_deltas(targets, self._target, self.safety)
         self._last_step = step
         self._last_deltas = [a["values"] for a in actions]
         out = actions[0] if len(actions) == 1 else {"type": "action_chunk", "actions": actions}

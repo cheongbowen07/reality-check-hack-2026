@@ -57,6 +57,9 @@ class RCPi05Policy(RCSmolVLAPolicy):
             },
         )
         self.chunk = max(1, min(16, CHUNK))
+        from policy.safety import SafetyLimits
+
+        self.safety = SafetyLimits()  # protective-stop limits (pack contestants/SAFETY.md); act() uses it
         self._episode: Any = None
         self._target: list[float] = list(HOME_Q)
         self._last_step: int | None = None

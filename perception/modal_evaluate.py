@@ -52,8 +52,7 @@ app = modal.App("rc-perception-eval", image=image)
 volume = modal.Volume.from_name("rc-perception", create_if_missing=True)
 
 
-@app.function(gpu="L4", cpu=4.0, memory=16384, timeout=2 * 60 * 60, volumes={str(DATA): volume})
-def eval_group(ckpt: str, paths: list[str], limit: int, hover: bool) -> dict:
+def _eval_group(ckpt: str, paths: list[str], limit: int, hover: bool, device: str | None, domain: str = "") -> dict:
     import tempfile
 
     sys.path.insert(0, "/root")
@@ -61,14 +60,31 @@ def eval_group(ckpt: str, paths: list[str], limit: int, hover: bool) -> dict:
     from perception.export import export
     from policy.perception.estimator import SceneEstimator
 
+    if device == "cpu":
+        import torch
+        torch.set_num_threads(8)
     tmp = tempfile.mkdtemp()
-    export(str(DATA / ckpt), tmp, fp16=True)
-    est = SceneEstimator.load(tmp)
+    dst = export(str(DATA / ckpt), tmp, fp16=True)
+    if domain:
+        for f in ("domain.pt", "domain.json"):
+            shutil.copyfile(DATA / domain / f, dst / f)
+    est = SceneEstimator.load(tmp, device=device)
     return run(est, [str(DATA / p) for p in paths], limit, hover)
 
 
+@app.function(gpu="L4", cpu=4.0, memory=16384, timeout=2 * 60 * 60, volumes={str(DATA): volume})
+def eval_group(ckpt: str, paths: list[str], limit: int, hover: bool, domain: str = "") -> dict:
+    return _eval_group(ckpt, paths, limit, hover, None, domain)
+
+
+@app.function(cpu=8.0, memory=16384, timeout=3 * 60 * 60, volumes={str(DATA): volume})
+def eval_group_cpu(ckpt: str, paths: list[str], limit: int, hover: bool, domain: str = "") -> dict:
+    return _eval_group(ckpt, paths, limit, hover, "cpu", domain)
+
+
 @app.function(cpu=2.0, memory=8192, timeout=3 * 60 * 60, volumes={str(DATA): volume})
-def orchestrate(ckpt: str, data: str, limit: int, groups: int, out_name: str, hover: bool, do_export: bool) -> str:
+def orchestrate(ckpt: str, data: str, limit: int, groups: int, out_name: str, hover: bool, do_export: bool,
+                cpu: bool = False, domain: str = "") -> str:
     sys.path.insert(0, "/root")
     from perception.evaluate import merge, report
 
@@ -80,7 +96,8 @@ def orchestrate(ckpt: str, data: str, limit: int, groups: int, out_name: str, ho
         from perception.export import export
         export(str(DATA / ckpt), str(DATA / "export" / out_name), fp16=True)
     chunks = [paths[i::groups] for i in range(groups)]
-    res = list(eval_group.starmap([(ckpt, c, limit, hover) for c in chunks if c]))
+    fn = eval_group_cpu if cpu else eval_group
+    res = list(fn.starmap([(ckpt, c, limit, hover, domain) for c in chunks if c]))
     txt = json.dumps(report(merge(res)), indent=1)
     (DATA / "eval").mkdir(exist_ok=True)
     (DATA / "eval" / f"{out_name}.json").write_text(txt)
@@ -101,9 +118,10 @@ def export_only(ckpt: str, out_name: str) -> str:
 
 @app.local_entrypoint()
 def main(ckpt: str = "runs/kp-r34/last.pt", data: str = "data/pv1-eval", limit: int = 0, groups: int = 4,
-         out_name: str = "", hover: bool = True, export: bool = False, export_only_: bool = False) -> None:
+         out_name: str = "", hover: bool = True, export: bool = False, export_only_: bool = False,
+         cpu: bool = False, domain: str = "") -> None:
     out_name = out_name or ckpt.replace("/", "_").replace(".pt", "")
     if export_only_:
         print(export_only.remote(ckpt, out_name))
         return
-    print(orchestrate.remote(ckpt, data, limit, groups, out_name, hover, export))
+    print(orchestrate.remote(ckpt, data, limit, groups, out_name, hover, export, cpu, domain))
