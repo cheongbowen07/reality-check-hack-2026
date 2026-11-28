@@ -5,7 +5,7 @@ The datasets are the LeRobot v3 repos made by expert/record.py + expert/upload.p
 camera1/2/3 slots, the same order policy/smolvla_rc.py feeds them at test time.
 
 One-off setup (once per Modal workspace):
-    .venv/bin/modal secret create huggingface HF_TOKEN=hf_...
+    bash scripts/set_keys.sh   (saves HF_TOKEN as the Modal secret "hf-token")
 
 Quick check that everything runs (about 5 min, a few dollars at most):
     .venv/bin/modal run scripts/modal_train_smolvla.py --datasets Krishnan231/rc-expert-tray-v1 --job smoke --steps 50
@@ -49,7 +49,7 @@ image = (
 )
 app = modal.App("rc-train-smolvla", image=image)
 vol = modal.Volume.from_name("rc-train", create_if_missing=True)
-hf_secret = modal.Secret.from_name("huggingface")
+hf_secret = modal.Secret.from_name("hf-token")  # made by scripts/set_keys.sh
 
 
 def _commit_every(seconds: int, stop: threading.Event) -> None:
