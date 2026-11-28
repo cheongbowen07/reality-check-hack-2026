@@ -158,8 +158,10 @@ def _profile(tau: float) -> float:
 
 
 def move(tr: Tracker, goal: Pose, *, speed: float, phase: str, turn_speed: float = 3.0,
-         tol: float = 0.004, settle_max: int = 12) -> Iterator[Command]:
-    """Straight-line site move with slerped orientation and a quintic time profile (peak ~= speed)."""
+         tol: float = 0.004, settle_max: int = 12, lag_max: float | None = None) -> Iterator[Command]:
+    """Straight-line site move with slerped orientation and a quintic time profile (peak ~= speed).
+    `lag_max` (rad): the path waits (up to doubling the move) while the limited target lags its reference
+    by more, so IK continued from the reference doesn't drift to another branch ahead of the arm."""
     start = Pose(tr.ref.pos.copy(), tr.ref.rot.copy())
     goal = Pose(np.asarray(goal.pos, dtype=float), np.asarray(goal.rot, dtype=float))
     q0, q1 = _quat(start.rot), _quat(goal.rot)
@@ -170,6 +172,7 @@ def move(tr: Tracker, goal: Pose, *, speed: float, phase: str, turn_speed: float
     n = max(1, math.ceil(duration / DT))
     q = tr.q_ref
     rot = start.rot
+    wait = n
     for k in range(1, n + 1):
         s = _profile(k / n)
         pos = start.pos + s * (goal.pos - start.pos)
@@ -188,6 +191,9 @@ def move(tr: Tracker, goal: Pose, *, speed: float, phase: str, turn_speed: float
         tr.q_ref = q
         tr.ref = Pose(pos, rot)
         yield tr.step_towards(q, phase)
+        while lag_max is not None and wait > 0 and float(np.max(np.abs(tr.target - q))) > lag_max:
+            wait -= 1
+            yield tr.step_towards(q, phase)
     for _ in range(settle_max):
         if np.linalg.norm(tr.measured()[0] - goal.pos) <= tol:
             break

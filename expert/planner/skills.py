@@ -543,14 +543,15 @@ def stand_bolt_in_tray(scene: Scene, tr: Tracker, name: str, *, fast: float, slo
     carry_z = _carry_height(tr, float(local["hang"]))
     yield from move(tr, Pose(np.array([*tr.ref.pos[:2], carry_z]), tr.ref.rot), speed=fast, phase="raise")
     above = site + np.array([0.0, 0.0, max(0.08, carry_z - site[2])]) - 0.04 * approach
-    yield from move(tr, Pose(above, rot), speed=fast, phase="transfer", turn_speed=1.2)  # slow: a long bolt held by its tip slips
+    # Slow: a long bolt held by its tip slips. Near the wrist singularity the arm lags the turn far behind.
+    yield from move(tr, Pose(above, rot), speed=fast, phase="transfer", turn_speed=1.2, lag_max=0.25)
     yield from hold(tr, 3, "transfer_settle")
     local = _in_site(scene, name, tr)  # re-measure after the turn
     u_local = _unit(local["tip"] - local["under_head"])
     rot = _frame_from(u_local, np.array([0.0, 0.0, 1.0]), np.array([0.0, 0.0, 1.0]), approach)
     site = target - rot @ local["head"]
-    yield from move(tr, Pose(site + [0, 0, 0.03], rot), speed=slow, phase="align", tol=0.003)
-    yield from move(tr, Pose(site, rot), speed=0.10, phase="lower", tol=0.002)
+    yield from move(tr, Pose(site + [0, 0, 0.03], rot), speed=slow, phase="align", tol=0.003, lag_max=0.25)
+    yield from move(tr, Pose(site, rot), speed=0.10, phase="lower", tol=0.002, lag_max=0.25)
     yield from hold(tr, 6, "release", gripper=1.0)
     yield from move(tr, Pose(site - 0.07 * approach + [0, 0, 0.03], rot), speed=slow, phase="retreat")
     yield from move_joints(tr, HOME_Q, phase="reorient", speed=1.0)
