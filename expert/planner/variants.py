@@ -170,6 +170,16 @@ def _specs() -> list[dict]:
         m24 = json.loads(json.dumps(m30).replace("bolt_m30x100", "bolt_m24x70").replace("bore_m30", "bore_m24"))
         m24["task_id"] = f"{base}_m24"
         specs.append(m24)
+    # The large washer over the M16 hole, and the M30/M24 stacks with the spawn regions swapped.
+    specs.append(_single("var_washer_over_bore_m16", "washer_m33", "bore_m16", OPEN, None,
+                         ["Place the washer flat over the M16 hole.", "Put the washer over the M16 hole.",
+                          "Lay the washer on the M16 hole, centred.", "Cover the M16 hole with the washer."],
+                         NUT_CLUTTER))
+    for base in ("var_bolt_through_washer", "var_bolt_through_washer_m24"):
+        swap = json.loads(json.dumps(next(s for s in specs if s["task_id"] == base)))
+        swap["task_id"] = f"{base}_swap"
+        swap["spawn_swap"] = True
+        specs.append(swap)
     return specs
 
 

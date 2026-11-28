@@ -57,6 +57,15 @@ class RcScene:
     def fixture_yaw(self):
         return float(self.env.seats["tray"].pose.yaw)
 
+    def fixture_distance(self, xy):
+        return float(self.env.seats["tray"].pose.distance(xy))
+
+    def part_names(self):
+        return list(self.env._parts)
+
+    def goal_met(self, goal):
+        return bool(self.env._goal_ok(goal))
+
     def head_sink(self, name, seat_id):
         return self.env.head_sink(self.part_info(name), self.env.seats[seat_id])
 
