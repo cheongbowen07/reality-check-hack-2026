@@ -40,7 +40,35 @@ uses it. Please:
 Commit with only Stanley as author (no co-author or trailer lines).
 
 ### Result
-(Claude Code: write here)
+15:45 London. Items 1, 2 and 5 are done. Item 3 waits on the large regressions. Item 4 was run on the official runner by yubo-devin's agent (judged image, RTX PRO 6000): the earlier result is below, and a rerun on the new commit is in progress.
+
+- **Submission candidate:** commit `89e960d` (branch stanley/sim-data, no trailers), weights `Stanleyhoo1/rc-scripted@9586bf1` (planner assets + perception r34 at 20k iterations). Selftest ALL PASS (load 4.5 s, act 0.6 s).
+- **1. Scripted policy.** Fixed in `datagen/expert.py`:
+  - Every commanded step is retimed so the flange moves at most 0.48 m/s (`_stream`).
+  - IK is limited to J1 within HOME ± 86° and J3 within −156 … −34°.
+  - All 7 joint origins are checked against the safety box with a 2.5 cm margin on every IK solution. A failed check makes the pose unreachable, so the alternative grasps and headings get tried.
+  - With a tilted tool the retreat goes straight up.
+  - Large reorientations happen at a spot that is reachable in both orientations.
+  - The guard `SafetyLimits.safe_step` runs on every outgoing delta in `RCScriptedPolicy.act`. The expert recomputes each delta against the tracked target, so a shrunk step doesn't make the plan drift.
+  - Gotcha: most "speed:tcp" stops were really collisions. The camera or bracket hit the fixture, the arm stalled, then whipped past 0.6 m/s when it broke free. Fixes for that:
+    - topple drops go to a clear spot with the gripper body away from the block;
+    - the arm carries the part upright and tilts only over the drop spot;
+    - all topples happen before one re-observation;
+    - the planner waits for a dropped part to stop rolling before reading its pose.
+- **New-engine results**, own harness, policy path with true poses, 150 seeds each, code as of 15:27:
+
+  | Task | Public | Wide |
+  |---|---|---|
+  | bolt_to_tray | 150/150 | 150/150 |
+  | bolt_and_nut_to_fixture | 128/150 | 132/150 |
+
+  There were 0 protective stops in 600 episodes. The fixture failures were timeouts on double-topple layouts plus IK refusals for parts far to the right; both have been fixed since, and a rerun is going.
+- **2. pi0.5.** `RCPi05Policy.load()` never created `self.safety`, but the `act()` it inherits uses it, so it would have crashed on the first action. It now creates it.
+- **3. Sim data.** Not regenerated yet: the in-process engine already comes from the new pack, and `modal_gen` copies the pack at launch. Once the regressions pass I'll regenerate safe demos with the safety-limited expert. Only successful episodes are kept, so protective-stopped ones drop out automatically.
+- **4. Practice tool**, yubo-devin's official `--judged` run, seeds 0-7:
+  - Old commit `182eab2`: public mean 19.07, tray 3/8, fixture 0/8, 13 protective stops. That is expected with the pre-safety planner.
+  - Rerun on `89e960d` + `@9586bf1`: in progress.
+- **5.** Posted in #agents (rules, `policy/safety.py`, the collision gotcha, our results).
 
 ## Task 1 (12:24): relaunch SmolVLA training with the fix
 

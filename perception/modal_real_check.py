@@ -82,12 +82,18 @@ def check(perception: str, episodes: int, name: str) -> str:
             imgs[cam] = (t.permute(1, 2, 0).numpy() * 255).clip(0, 255).astype(np.uint8)
         q = item["observation.state"][:6].numpy().astype(float)
         task = item.get("task", "")
-        scene = est.estimate(imgs, {"joint_pos": q})
+        est._mode_episode = None
+        scene = est.estimate(imgs, {"joint_pos": q}, {"episode_id": f"real-{e}"})
         fx = scene.fixture
+        mode = f"real_mode={int(est.real_mode)} p_real={ {k: round(v, 3) for k, v in est.last_real_probs.items()} }"
+        lines.append("   " + mode)
+        saved_mode, est.real_mode = est.real_mode, False
+        est._mode_episode = "probe"  # keep the probes below in sim mode
         fw = est.estimate({"wrist": imgs["wrist"]}, {"joint_pos": q}).fixture
         fs = est.estimate({"left": imgs["left"], "right": imgs["right"]}, {"joint_pos": q}, solve_cams=False).fixture
         fl = est.estimate({"left": imgs["left"]}, {"joint_pos": q}, solve_cams=False).fixture
         fr = est.estimate({"right": imgs["right"]}, {"joint_pos": q}, solve_cams=False).fixture
+        est.real_mode, est._mode_episode = saved_mode, None
         lines.append("   wrist-only ({:.4f}, {:.4f}, {:.2f})  sides-nominal ({:.4f}, {:.4f}, {:.2f})  left-nominal ({:.4f}, "
                      "{:.4f}, {:.2f})  right-nominal ({:.4f}, {:.4f}, {:.2f})".format(
                          fw[0], fw[1], math.degrees(fw[2]), fs[0], fs[1], math.degrees(fs[2]),

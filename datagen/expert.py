@@ -57,6 +57,7 @@ TABLE_CLEAR = 0.003
 # every UR joint origin inside a box in the robot base frame, J1 within HOME +-90 deg, J3 in [-160, -30]
 # deg, and the flange (tool0) at most 0.6 m/s. We plan with margins.
 HOME_J1 = -2.932028
+HOME_Q6 = 0.615173307
 SAFE_J1 = (HOME_J1 - math.radians(86.0), HOME_J1 + math.radians(86.0))
 SAFE_J3 = (math.radians(-156.0), math.radians(-34.0))
 BOX_BODIES = ("shoulder_link", "upper_arm_link", "forearm_link", "wrist_1_link", "wrist_2_link",
@@ -386,8 +387,17 @@ class Expert:
         """Joint-space move with min-jerk timing (no IK; used to go home)."""
         q0 = self.q.copy()
         span = float(np.abs(q_goal - q0).max())
-        n = max(2, int(math.ceil(1.9 * span / peak)))
-        yield from self._stream([q0 + (q_goal - q0) * min_jerk(i / n) for i in range(1, n + 1)])
+        # Trapezoid with short cosine ramps: cruises at the joint step limit instead of min-jerk's
+        # long acceleration (long wrist-3 turns take half the time); the flange limiter still applies.
+        ramp = 6
+        n = max(2 * ramp + 1, int(math.ceil(span / peak)) + ramp)
+        v = np.ones(n)
+        for i in range(ramp):
+            w = 0.5 - 0.5 * math.cos(math.pi * (i + 0.5) / ramp)
+            v[i] = min(v[i], w)
+            v[n - 1 - i] = min(v[n - 1 - i], w)
+        s = np.cumsum(v) / v.sum()
+        yield from self._stream([q0 + (q_goal - q0) * float(si) for si in s])
 
     def _hover_noise(self) -> np.ndarray:
         n = self.rng.normal(0.0, [0.012, 0.012, 0.010])
@@ -402,8 +412,18 @@ class Expert:
         z = max(z, p0[2], pos[2])
         if p0[2] < z - 0.01:
             yield from self._move(np.array([p0[0], p0[1], z]), R0, speed=self._v(0.25, 0.45))
-        if rot_angle(R, R0) > 0.6:  # big reorientations happen in place, at height
-            yield from self._move(np.array([p0[0], p0[1], z]), R, speed=self._v(0.25, 0.40))
+        if rot_angle(R, R0) > 0.6:
+            # Big reorientations happen in place, at height. Where: here if the arm stays inside the
+            # safety box in both orientations (near an edge it may not), else halfway, else over the
+            # destination a little higher (a part swung upright there hangs lower).
+            mid = 0.5 * (np.asarray(p0) + np.asarray(pos))
+            spots = [np.array([p0[0], p0[1], z]), np.array([mid[0], mid[1], z]),
+                     np.array([pos[0], pos[1], z + 0.05])]
+            spot = next((sp for sp in spots if self._reachable(sp, R0) and self._reachable(sp, R)), spots[0])
+            if np.linalg.norm(spot[:2] - p0[:2]) > 1e-6 or abs(spot[2] - z) > 1e-6:
+                yield from self._move(spot, R0, speed=self._v(0.40, 0.65))
+            yield from self._move(spot, R, speed=self._v(0.25, 0.40))
+            z = spot[2]
         yield from self._move(np.array([pos[0], pos[1], z]), R, speed=self._v(0.40, 0.65))
         yield from self._move(pos, R, speed=self._v(0.20, 0.35))
 
@@ -585,15 +605,22 @@ class Expert:
         """The gripper is symmetric under a half turn about its approach: use R unless the flipped
         grasp is needed to keep wrist 3 off its limit (or to reach at all)."""
         flip = R @ np.diag([-1.0, -1.0, 1.0])
-        best, best_room = None, -1.0
+        fp = self.env.fixture_pose
+        near_fixture = float(np.hypot(centre[0] - fp.x, centre[1] - fp.y)) < 0.20
+        feasible, best, best_room = [], None, -1.0
         for cand in (R, flip):
             p = self.grasp_tcp(centre, cand, width, depth, floor=floor)
             ok1, room = self._wrist_ok(p, cand)
             ok2, _ = self._wrist_ok(p - cand[:, 2] * approach, cand)
             if ok1 and ok2:
-                return cand
+                q, _ = self.ik.solve(self.q, p, cand, iters=200)
+                feasible.append((cand, abs(float(q[5]) - HOME_Q6)))
             if room > best_room:
                 best, best_room = cand, room
+        if feasible:
+            if near_fixture and feasible[0][0] is R:
+                return R  # keep the camera-side choice near the fixture
+            return min(feasible, key=lambda c: c[1])[0]  # else keep wrist 3 near HOME (no wind-up)
         return best if best is not None else R
 
     def _reachable(self, p: np.ndarray, R: np.ndarray) -> bool:

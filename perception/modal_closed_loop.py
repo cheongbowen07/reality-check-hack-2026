@@ -11,6 +11,7 @@ rc-perception:eval/<name>.jsonl (one line per episode) and a printed per-task ta
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 ENGINE_SRC = REPO / "pack" / "reality-check-practice" / "engine" / "rc_engine"
 DATA = Path("/vol")
+# RC_CL_SNAPSHOT=<dir holding datagen/ and policy/>: test a frozen planner + policy snapshot (so runs launched
+# minutes apart compare the same code even while the working tree changes); default: the working tree.
+SNAP = Path(os.environ.get("RC_CL_SNAPSHOT", str(REPO)))
 _NVIDIA_EGL_ICD = '{"file_format_version": "1.0.0", "ICD": {"library_path": "libEGL_nvidia.so.0"}}'
 
 
@@ -45,9 +49,9 @@ image = (
           "PYTHONPATH": "/root:/root/engine:/root/rc_sdk", "PYTHONUNBUFFERED": "1",
           "RC_WEIGHTS_DIR": "/root/weights", "OMP_NUM_THREADS": "4"})
     .add_local_dir(str(ENGINE_SRC), remote_path="/root/engine/rc_engine", ignore=["**/__pycache__"])
-    .add_local_dir(_snapshot(REPO / "datagen", "datagen"), remote_path="/root/datagen")
+    .add_local_dir(_snapshot(SNAP / "datagen", "datagen"), remote_path="/root/datagen")
     .add_local_dir(_snapshot(HERE, "perception"), remote_path="/root/perception")
-    .add_local_dir(_snapshot(REPO / "policy", "policy"), remote_path="/root/policy")
+    .add_local_dir(_snapshot(SNAP / "policy", "policy"), remote_path="/root/policy")
     .add_local_dir(_snapshot(REPO / "rc_sdk", "rc_sdk"), remote_path="/root/rc_sdk")
     .add_local_dir(str(REPO / "weights_out" / "planner"), remote_path="/root/weights/planner")
 )

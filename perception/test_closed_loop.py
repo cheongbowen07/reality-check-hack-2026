@@ -142,6 +142,9 @@ class Recorder:
 def diagnose(env, pol, rec: Recorder, res: dict) -> str:
     if res["success"]:
         return ""
+    stop = getattr(env, "protective_stop", None)
+    if stop:
+        return f"protective_stop: {stop}"
     s0 = rec.step0 or {}
     goal_parts = {g.part for g in env.task.goals} | {g.on for g in env.task.goals if g.on}
     for n in (goal_parts if rec.step0 else ()):
@@ -151,8 +154,8 @@ def diagnose(env, pol, rec: Recorder, res: dict) -> str:
         if found != pid:
             return f"perception: goal part {pid} classified as {found}"
     m = s0.get("est_to_gt", {})
-    want = sorted((g.part, g.seat, g.on) for g in env.task.goals)
-    got = sorted((m.get(a), b, m.get(c) if c else "") for a, b, c in res.get("first_goals", []))
+    want = sorted(((g.part, g.seat, g.on) for g in env.task.goals), key=str)
+    got = sorted(((m.get(a), b, m.get(c) if c else "") for a, b, c in res.get("first_goals", [])), key=str)
     if rec.step0 and want != got:
         def ids(t):
             return [(env._parts[a].part.part_id if a in env._parts else a, b, c) for a, b, c in t]

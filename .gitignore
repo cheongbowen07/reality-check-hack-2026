@@ -32,3 +32,7 @@ ckpt/
 *.bin
 training/logs/
 !.env.example
+
+# Local policy videos (scripts/watch_policy.py)
+videos/
+*.mp4

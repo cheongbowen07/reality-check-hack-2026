@@ -149,6 +149,7 @@ class SceneEstimator:
         self._last_fix_inliers = 0
         self.domain = None  # optional real-vs-sim classifier (domain.pt): real-arm mode, see estimate()
         self.real_mode = False
+        self._mode_episode = None
         self.last_real_probs: dict[str, float] = {}
 
     # ------------------------------------------------------------------ loading
@@ -545,14 +546,20 @@ class SceneEstimator:
             p = torch.sigmoid(self.domain((t - mean) / std).float()).squeeze(1).cpu().numpy()
         return {n: float(v) for n, v in zip(names, p)}
 
-    def _detect_real(self, images: dict[str, np.ndarray]) -> bool:
+    def _detect_real(self, images: dict[str, np.ndarray], proprio: dict | None = None) -> bool:
+        """P(real) > REAL_THR in at least 2 cameras; the wrist camera only counts with the arm at HOME (that is
+        where the classifier was validated: sim wrist views close to the table can look real)."""
         import os
 
         force = os.environ.get("RC_PERCEPTION_REAL", "auto")
         if force in ("0", "1"):
             return force == "1"
-        self.last_real_probs = self.real_probs(images)
-        return sum(1 for v in self.last_real_probs.values() if v > self.REAL_THR) >= 2
+        probs = self.real_probs(images)
+        self.last_real_probs = probs
+        q = np.asarray((proprio or {}).get("joint_pos", G.HOME_Q), float)[:6]
+        if float(np.abs(q - np.array(G.HOME_Q)).max()) > 0.05:
+            probs = {k: v for k, v in probs.items() if k != "wrist"}
+        return sum(1 for v in probs.values() if v > self.REAL_THR) >= 2
 
     def _solve_cams_fixed(self, obs: list, pose) -> dict[str, Camera]:
         """Side cameras' 6-DoF corrections (with the jitter prior) from fixture keypoints at a KNOWN pose."""
@@ -585,6 +592,10 @@ class SceneEstimator:
     def _estimate_real(self, images: dict[str, np.ndarray], proprio: dict) -> Scene:
         t0 = time.perf_counter()
         names = [n for n in ("left", "right") if n in images]
+        if not names:
+            pose = tuple(G.FIXTURE_NOMINAL)
+            return Scene(fixture=pose, fixture_conf=0.5, parts=[], cameras=self.cameras(proprio["joint_pos"]),
+                         seats=G.seats_world(pose), timing={"real_mode": 1.0})
         hm, reg = self._infer([images[n] for n in names])
         t1 = time.perf_counter()
         cams = self.cameras(proprio["joint_pos"])
@@ -612,7 +623,14 @@ class SceneEstimator:
 
     def estimate(self, images: dict[str, np.ndarray], proprio: dict, obs: dict | None = None,
                  solve_cams: bool = True) -> Scene:
-        self.real_mode = self._detect_real(images) if len(images) >= 2 else self.real_mode
+        # real-vs-sim is decided once per episode (the first estimate of each episode_id); calls without an
+        # episode (estimate_part, tools) keep the current episode's decision
+        ep = (obs or {}).get("episode_id")
+        if ep is not None and ep != self._mode_episode:
+            self._mode_episode = ep
+            self.real_mode = self._detect_real(images, proprio)
+        elif ep is None and self._mode_episode is None and len(images) >= 2:
+            self.real_mode = self._detect_real(images, proprio)
         if self.real_mode:
             return self._estimate_real(images, proprio)
         t0 = time.perf_counter()
