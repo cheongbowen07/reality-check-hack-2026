@@ -1075,9 +1075,14 @@ class Expert:
         # Carry it over the drop spot first with the gripper as it is (vertical, nothing hanging low),
         # and only tilt there: tilting at the pick spot next to the fixture swings the camera and
         # bracket into the block on the way.
-        # Low route: up to ~18 cm, across with the gripper as it is, tilt in place over the spot, down.
+        # Low route: up to ~18 cm, across with the gripper as it is, tilt in place over the spot, down,
+        # but only if the straight path keeps clear of the fixture block (else cross at transit height).
         p_now, R_now = self.tcp()
-        z_low = max(0.18, float(p_now[2]))
+        fxy = np.array([self.env.fixture_pose.x, self.env.fixture_pose.y])
+        a, b = np.asarray(p_now[:2], float), np.asarray(xy[:2], float)
+        t = float(np.clip((fxy - a) @ (b - a) / max(float((b - a) @ (b - a)), 1e-9), 0.0, 1.0))
+        clear = float(np.linalg.norm(a + t * (b - a) - fxy)) > 0.20
+        z_low = max(0.18 if clear else TRANSIT_Z, float(p_now[2]))
         if p_now[2] < z_low - 0.005:
             yield from self._move(np.array([p_now[0], p_now[1], z_low]), R_now, speed=0.25)
         yield from self._move(np.array([xy[0], xy[1], z_low]), R_now, speed=0.40)
