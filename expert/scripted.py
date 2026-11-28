@@ -140,7 +140,9 @@ class Expert:
                 top = pts["tip"] if pts["tip"][2] > pts["head"][2] else pts["head"]
                 down = pts["centre"] - top
                 down /= np.linalg.norm(down)
-                g = top + down * (LEAN_DEPTHS[attempt % len(LEAN_DEPTHS)] if down[2] >= -0.95 else 0.03)
+                depth = LEAN_DEPTHS[attempt % len(LEAN_DEPTHS)] if down[2] >= -0.95 else 0.03
+                depth = min(depth, max(0.012, (top[2] - PAD_FLOOR) / max(-down[2], 0.3)))  # short bolts: stay above the table
+                g = top + down * depth
                 if down[2] < -0.95:
                     return g, rot_down(ref_yaw), "vertical"
                 # leaning: approach along the shank, fingers across it, horizontal
@@ -185,8 +187,18 @@ class Expert:
             g, R_g = np.array([pos[0], pos[1], max(pos[2] + 0.008, PAD_FLOOR)]), rot_down(yaw)
             turn_axis, turn = 0, math.radians(65)  # about the hand's x: the nut's faces turn toward up/down
         else:
-            g, R_g, _ = self.grasp_for(name, ref_yaw, attempt)  # along the shank, as for the tray task
-            turn_axis, turn = 1, math.pi / 2  # about the finger axis: the shank turns horizontal
+            # From straight above (a hand tilted along the shank runs into the fixture it leans on): pads
+            # across the shank just below its top end.
+            pts = env.bolt_points(name)
+            top = pts["tip"] if pts["tip"][2] > pts["head"][2] else pts["head"]
+            down = pts["centre"] - top
+            down /= np.linalg.norm(down)
+            g = top + down * (0.012 + 0.008 * attempt)
+            g[2] = max(g[2], PAD_FLOOR)
+            side = np.cross(down, [0.0, 0.0, 1.0])
+            yaw = math.atan2(side[1], side[0]) if np.linalg.norm(side) > 0.1 else ref_yaw
+            R_g = rot_down(nearest_yaw(yaw, ref_yaw))
+            turn_axis, turn = 1, None  # about the finger axis, by whatever lays the shank flat
         approach = R_g[:, 2]
         self._go(np.array([self.cmd[0], self.cmd[1], max(self.cmd[2], self.LIFT_Z)]), self.R, OPEN)
         self._go(g - approach * 0.10, R_g, OPEN)
@@ -200,7 +212,16 @@ class Expert:
         u = R_g[:, turn_axis]
         K = np.array([[0, -u[2], u[1]], [u[2], 0, -u[0]], [-u[1], u[0], 0]])
         best = None
-        for ang in (turn, -turn):  # whichever way keeps the hand reachable and higher
+        if turn is None:  # the bolt's tilt in the hand: turn until its shank is horizontal
+            a = env.bolt_points(name)["axis"]
+            cands = [math.radians(d) for d in range(-120, 121, 5)]
+            def flat(ang):
+                Q = np.eye(3) + math.sin(ang) * K + (1 - math.cos(ang)) * K @ K
+                return abs((Q @ a)[2])
+            cands = sorted(cands, key=flat)[:2]
+        else:
+            cands = [turn, -turn]
+        for ang in cands:  # whichever way keeps the hand reachable
             Q = np.eye(3) + math.sin(ang) * K + (1 - math.cos(ang)) * K @ K
             R2 = Q @ R_g
             q = self.kin.ik(env.target, self.cmd, R2, iters=60)

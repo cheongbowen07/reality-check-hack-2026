@@ -30,6 +30,16 @@ PYTHONPATH=. MUJOCO_GL=cgl .venv/bin/python "$HOME/Robotics and AI/reality-check
 | Task | Seeds | Success | Mean points |
 |---|---|---|---|
 | `bolt_to_tray` | 0–95 | 93/96 | 101.31 |
-| `bolt_and_nut_to_fixture` | not done yet | | |
+| `bolt_and_nut_to_fixture` | 0–95 | 74/96 | about 65 |
 
-The 3 failures (seeds 56, 80, 92) are all bolts leaning against the fixture.
+The 3 tray failures (seeds 56, 80, 92) are all bolts leaning against the fixture.
+
+### The fixture task
+
+- **Small bolt into its hole:** grasp it by the **head**, at a pinch height of 3.7 cm. Any lower and the closing fingers dip, catch on the table and jam. Then turn the wrist a slow quarter turn so the bolt is head-up, and correct any slip in the fingers. Line the shank up over the hole and let go just above the seat. Before turning, the wrist spins to whichever of 48 hand directions the IK can reach with the arm clear of the table. The obvious direction folds the arm until the wrist hits the table.
+- **Nut into its pocket:** pinched across two flats, turned to the nearest pocket flat (mod 60°), centred on the pocket axis, then dropped from 4 mm above the top face.
+- **Set-down first:** a nut standing on a flat, or a small bolt leaning head-down, is picked up as it stands, turned in the air, and set down lying flat. Then the normal grasp runs. Pushing them over didn't work: the nut slid, and the bolt is pinned against the fixture.
+- **IK:** a null-space pull toward the home posture keeps the elbow up.
+- **Dead ends:** a light "pivot" grip, meant to let the bolt swing tip-down, doesn't work. The 2F-140 model holds the bolt however loosely it is commanded.
+
+Fixture failures still left: some set-downs that land badly, a few bolt-in-hole misses, and occasional nut misses.
