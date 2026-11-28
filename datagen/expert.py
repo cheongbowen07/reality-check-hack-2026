@@ -21,6 +21,7 @@ Strategies (by part and start pose):
 from __future__ import annotations
 
 import math
+import os
 import zlib
 from typing import Iterator
 
@@ -1230,9 +1231,85 @@ class Expert:
         spots.append(np.array(start[:2], float) + 0.05 * (out / max(np.linalg.norm(out), 1e-6)))
         return spots
 
+    def _push_plan(self, name: str):
+        """A bolt standing straight on its head, clear of the fixture: a way to push it over with the
+        closed fingers (sideways sweep near the top of the shank), or None. Returns
+        (R, start, mid, end, d): tool rotation, TCP waypoints and the push direction."""
+        if os.environ.get("RC_PUSH_TOPPLE", "1") != "1":
+            return None
+        part = self.part(name)
+        pos, rot = self.pose(name)
+        h = rot[:, 0]
+        if h[2] > -0.97:  # leaning (on the fixture or a part) or not on its head
+            return None
+        fp = self.env.fixture_pose
+        base = (pos + h * part.head_local_x)[:2]  # head centre on the table
+        if fp.distance(base) < 0.08:
+            return None
+        top_z = float((pos + h * part.tip_x)[2])
+        L = (part.head_local_x + 0.5 * part.head_height) - part.tip_x
+        z_tip = max(top_z - 0.025, 0.6 * top_z, part.head_height + 0.012)  # pad tips against the shank top
+        others = [self.pose(n)[0][:2] for n in self.env._parts if n != name]
+        r = 0.5 * part.diameter
+        best = None
+        for k in range(12):
+            a = 2.0 * math.pi * k / 12
+            d = np.array([math.cos(a), math.sin(a), 0.0])
+            land = [base + d[:2] * t for t in np.linspace(0.0, L + 0.02, 7)]
+            if any(fp.distance(q) < 0.03 for q in land):
+                continue
+            if any(np.linalg.norm(q - o) < 0.06 for q in land[1:] for o in others):
+                continue
+            mid_land = base + d[:2] * 0.5 * L
+            if not (0.38 < float(np.hypot(*mid_land)) < 0.85 and -0.50 < mid_land[1] < 0.38):
+                continue
+            R = topdown(d)
+            p_xy = base - d[:2] * (r + 0.008 + 0.012)
+            if fp.distance(p_xy) < 0.05 or any(np.linalg.norm(p_xy - o) < 0.05 for o in others):
+                continue
+            p0 = np.array([p_xy[0], p_xy[1], 0.0])
+            start = p0 + UP * (z_tip - self.pad_lowest(p0, R, 0.0))
+            mid = start + d * (0.012 + 0.5 * (z_tip + 0.02) + 0.01)
+            end = mid + d * 0.03 + UP * 0.04
+            oks = [self._wrist_ok(q, R) for q in (start + UP * 0.06, start, mid, end)]
+            if not all(o[0] for o in oks):
+                continue
+            score = float(d[:2] @ unit(np.array([base[0] - fp.x, base[1] - fp.y, 0.0]))[:2]) + 0.1 * min(o[1] for o in oks)
+            if best is None or score > best[0]:
+                best = (score, R, start, mid, end, d)
+        return None if best is None else best[1:]
+
+    def _push_over(self, name: str, plan):
+        """Push a standing bolt over: closed fingers beside the top of the shank, sweep through the tipping
+        point, rise away. It falls with its head roughly where it stood, the shank toward d."""
+        R, start, mid, end, d = plan
+        part = self.part(name)
+        pos, rot = self.pose(name)
+        base = (pos + rot[:, 0] * part.head_local_x)
+        yield from self._set_grip(0.0, steps=1)  # fingers close on the way
+        yield from self._transit(start + UP * 0.06, R)
+        yield from self._move(start, R, speed=0.12, fine=True)
+        yield from self._move(mid, R, speed=0.10, fine=True)
+        yield from self._move(end, R, speed=0.15, fine=True)
+        yield from self._set_grip(1.0, steps=1)
+        setter = getattr(self.env, "set_pose", None)
+        if setter is not None:  # policy-side world: where it should now lie (the wrist look corrects it)
+            x = -d
+            Rn = np.column_stack([x, np.cross(UP, x), UP])
+            head = np.array([base[0], base[1], 0.0]) + d * 0.012
+            setter(name, np.array([head[0] + d[0] * part.head_local_x, head[1] + d[1] * part.head_local_x,
+                                   part.lying_radius]), Rn)
+        yield from self._hold(4)
+
     def _topple_bolt(self, name: str, observe: bool = True):
         """A bolt on its head (standing or leaning): grasp low on the shank, tilt it 60 degrees and let
         go just above the table so it falls onto its side."""
+        plan = self._push_plan(name)
+        if plan is not None:  # standing straight in the open: push it over (much quicker)
+            yield from self._push_over(name, plan)
+            if observe:
+                yield from self._reobserve([name])
+            return
         part = self.part(name)
         start = self.pose(name)[0][:2].copy()
         R, p, width = self._bolt_head_down_grasp(name)
