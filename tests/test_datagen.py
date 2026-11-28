@@ -4,8 +4,9 @@ import json
 import random
 
 import numpy as np
-import pandas as pd
 import pytest
+
+pd = pytest.importorskip("pandas")  # needs the datagen env (lerobot 0.4.4)
 
 from datagen import merge as merge_mod
 from datagen import prepare_real as pr
