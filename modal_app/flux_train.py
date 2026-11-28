@@ -28,6 +28,7 @@ import modal
 REPO = Path(__file__).resolve().parents[1]
 FLUX_ACTION = "git+https://github.com/black-forest-labs/flux-action@aea7863fbbbda1e282fa7bde2054e290bf09b3f8"
 BASE_REPO = "black-forest-labs/flux-3-action-base"
+HF_REPO = "HiPeople/reality_check"  # public, ungated: what the judged run mounts at /weights
 IGNORE = ["**/__pycache__", "**/*.pyc"]
 GPUS = 8
 SMOKE_STEPS = 50
@@ -229,6 +230,13 @@ def _licence_files(dest: Path) -> None:
         "for a UR12e arm with a Robotiq 2F-140 gripper (Reality Check hackathon, non-commercial research). "
         "video_vae.safetensors is unchanged. text_encoder/ is an unmodified copy of Qwen3-VL-4B-Instruct "
         "(Apache-2.0, see text_encoder/). This is not an official Black Forest Labs model.\n")
+    (dest / "README.md").write_text(
+        "---\nlicense: other\nlicense_name: flux-kommunity-license\nlicense_link: LICENSE.md\n"
+        "base_model: black-forest-labs/flux-3-action-base\ntags: [robotics, ur12e, flux-3-action]\n---\n\n"
+        "# Reality Check policy weights\n\nFine-tuned FLUX 3 Action policy for the Reality Check hackathon "
+        "(UR12e + Robotiq 2F-140, wrist/left/right cameras, 20 Hz joint control). Loaded by "
+        "`rcpolicy/flux_policy.py` from this folder mounted at `/weights`. Non-commercial research use under "
+        "the FLUX Kommunity License (LICENSE.md); see NOTICE.md.\n")
 
 
 @app.function(image=train_image, cpu=8.0, memory=128 * 1024, timeout=2 * 3600, volumes={"/flux": flux})
@@ -264,6 +272,33 @@ def export(run: str, step: int | None = None, profile: str = "ema_0p10", tag: st
     return result
 
 
+@app.function(image=hub_image, cpu=4.0, memory=16384, timeout=3 * 3600, volumes={"/flux": flux},
+              secrets=[hf_secret])
+def upload(run: str, tag: str = "", repo: str = HF_REPO, branch: str = "main", check_only: bool = False) -> dict:
+    """Push /flux/exports/<run>[-tag] to the weights repo; returns the commit SHA to submit as the revision."""
+    from huggingface_hub import HfApi
+
+    api = HfApi()
+    me = api.whoami()  # identity and scopes only; the token itself is never printed
+    tok = me.get("auth", {}).get("accessToken", {})
+    info = {"user": me.get("name"), "orgs": [(o.get("name"), o.get("roleInOrg")) for o in me.get("orgs", [])],
+            "token_role": tok.get("role"), "scoped": [(x.get("entity", {}).get("name"), x.get("permissions"))
+                                                       for x in tok.get("fineGrained", {}).get("scoped", [])]}
+    if check_only:
+        print(json.dumps(info), flush=True)
+        return info
+    src = Path(f"/flux/exports/{run}-{tag}" if tag else f"/flux/exports/{run}")
+    if branch != "main":
+        api.create_branch(repo, branch=branch, exist_ok=True)
+    api.upload_folder(repo_id=repo, folder_path=str(src), revision=branch, commit_message=f"policy export {src.name}")
+    sha = api.list_repo_commits(repo, revision=branch)[0].commit_id
+    files = {f.rfilename: f.size for f in api.model_info(repo, revision=sha, files_metadata=True).siblings}
+    res = {**info, "repo": repo, "branch": branch, "sha": sha, "files": len(files),
+           "gib": round(sum(v or 0 for v in files.values()) / 2**30, 2)}
+    print(json.dumps(res), flush=True)
+    return res
+
+
 @app.local_entrypoint()
 def main(step: str, run: str = "v1", val_episodes: int = 40, rebuild: bool = False,
          config: str = "flux/ur12e_train.json", steps: int = 0, tag: str = "", ckpt_step: int = 0,
@@ -278,5 +313,9 @@ def main(step: str, run: str = "v1", val_episodes: int = 40, rebuild: bool = Fal
         train.remote(run, config, steps or None, tag)
     elif step == "export":
         export.remote(run, ckpt_step or None, profile, tag)
+    elif step == "hub-check":
+        upload.remote(run, tag, check_only=True)
+    elif step == "upload":
+        upload.remote(run, tag)
     else:
-        raise ValueError(f"unknown step {step!r}: download | index | smoke | train | export")
+        raise ValueError(f"unknown step {step!r}: download | index | smoke | train | export | hub-check | upload")
