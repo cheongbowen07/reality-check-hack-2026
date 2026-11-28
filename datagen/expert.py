@@ -1558,6 +1558,9 @@ class Expert:
                                allow_flip=False)
         p, R = self.tcp()
         yield from self._move(np.array([p[0], p[1], max(p[2], 0.20)]), R, speed=0.25)
+        policy_side = getattr(self.env, "refine_part", None) is not None
+        if policy_side and not observe and os.environ.get("RC_TOPPLE_LOOK", "0") != "1":
+            return  # nobody reads its pose now: the pick's hover look comes after it has long settled
         yield from self._hold(6)
         for _ in range(8):  # a dropped part may roll for a while: wait until it is still
             p0 = self.pose(name)[0]
@@ -1738,7 +1741,8 @@ class Expert:
         part = self.part(name)
         start = self.pose(name)[0][:2].copy()
         R, p, width = self._bolt_head_down_grasp(name)
-        yield from self._pick_at(name, R, p, width, lift=0.05)
+        # in-hand precision does not matter for a part about to be dropped: heavy bolts take the quick grasp
+        yield from self._pick_at(name, R, p, width, lift=0.05, quick=os.environ.get("RC_TOPPLE_QUICK", "1") == "1")
         _, Rp = self.pose(name)
         R_up = rot_axis(*_align(Rp[:, 0], DOWN)) @ Rp  # straighten first (head down)
         _, Rt = self.tcp()
