@@ -12,6 +12,11 @@ One-off setup:
 Quick check (a few minutes):
     .venv/bin/modal run scripts/modal_train_pi05.py --datasets Krishnan231/rc-expert-tray-v1 --job pi05-smoke --steps 50
 
+Train from the planner dataset on the rc-datasets Volume:
+    RC_TRAIN_GPU=H100:2 .venv/bin/modal run scripts/modal_train_pi05.py \
+        --dataset-root /data/merged/tgt-v1-public-pj --job pi05-tgt-smoke --steps 10 \
+        --save-freq 5 --freeze-vision-encoder
+
 Real run, detached:
     .venv/bin/modal run --detach scripts/modal_train_pi05.py \
         --datasets Krishnan231/rc-expert-tray-v1,Krishnan231/rc-expert-fixture-v1 --job pi05-v1 --steps 30000
@@ -29,6 +34,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -38,9 +44,22 @@ import modal
 
 LEROBOT_VERSION = "0.7.0"  # keep in step with the version in the team's local .venv
 GPU = os.environ.get("RC_TRAIN_GPU", "A100-80GB")  # e.g. RC_TRAIN_GPU=H100; pi0.5 is ~3.6B params; full fine-tuning in bf16 needs an 80 GB card
+
+
+def _gpu_count(gpu: str) -> int:
+    kind, separator, count = gpu.rpartition(":")
+    if not separator:
+        return 1
+    if not kind or not count.isdigit() or int(count) < 1:
+        raise ValueError(f"invalid RC_TRAIN_GPU value: {gpu!r}")
+    return int(count)
+
+
+GPU_COUNT = _gpu_count(GPU)
 TIMEOUT_S = 24 * 60 * 60  # Modal's maximum; the run resumes if it is cut off
 
 CKPT = Path("/ckpt")
+DATA_ROOT = Path("/data")
 RENAME = {
     "observation.images.left": "observation.images.base_0_rgb",
     "observation.images.wrist": "observation.images.left_wrist_0_rgb",
@@ -61,6 +80,7 @@ image = (
 )
 app = modal.App("rc-train-pi05", image=image)
 vol = modal.Volume.from_name("rc-train", create_if_missing=True)
+dataset_vol = modal.Volume.from_name("rc-datasets", version=2).with_mount_options(read_only=True)
 hf_secret = modal.Secret.from_name("hf-token")  # made by scripts/set_keys.sh
 
 
@@ -73,19 +93,52 @@ def _commit_every(seconds: int, stop: threading.Event) -> None:
             print(f"[train] volume commit failed: {e}", flush=True)
 
 
-@app.function(gpu=GPU, volumes={str(CKPT): vol}, secrets=[hf_secret], timeout=TIMEOUT_S, cpu=8, memory=65536)
-def train(datasets: str, job: str, steps: int, batch_size: int, save_freq: int, lr: float | None,
-          norm: str) -> str:
+@app.function(
+    gpu=GPU,
+    volumes={str(CKPT): vol, str(DATA_ROOT): dataset_vol},
+    secrets=[hf_secret],
+    timeout=TIMEOUT_S,
+    cpu=8,
+    memory=65536,
+)
+def train(
+    datasets: str | None,
+    dataset_root: str | None,
+    job: str,
+    steps: int,
+    batch_size: int,
+    save_freq: int,
+    lr: float | None,
+    norm: str,
+    freeze_vision_encoder: bool,
+    train_expert_only: bool,
+    scheduler_warmup_steps: int | None,
+    scheduler_decay_steps: int | None,
+    dataset_revision: str | None,
+    gpu_count: int,
+) -> str:
     out = CKPT / "runs" / job
     last_cfg = out / "checkpoints" / "last" / "pretrained_model" / "train_config.json"
-    repos = [r.strip() for r in datasets.split(",") if r.strip()]
+    repos = [r.strip() for r in (datasets or "").split(",") if r.strip()]
+    if bool(dataset_root) == bool(repos):
+        raise ValueError("provide exactly one of --datasets or --dataset-root")
+    if dataset_root:
+        root = Path(dataset_root).resolve()
+        if DATA_ROOT.resolve() not in root.parents or not root.is_dir():
+            raise ValueError(f"--dataset-root must be a directory on the rc-datasets Volume: {dataset_root}")
+        if not (root / "meta" / "info.json").is_file():
+            raise FileNotFoundError(f"missing LeRobot metadata under --dataset-root: {root}")
+        data_args = [f"--dataset.repo_id=local/{root.name}", f"--dataset.root={root}"]
+    else:
+        data_args = [f"--dataset.repo_id={repos[0]}"]
+        if dataset_revision:
+            data_args.append(f"--dataset.revision={dataset_revision}")
     if last_cfg.exists():
         print(f"[train] resuming {job} from {last_cfg}", flush=True)
         cmd = ["lerobot-train", f"--config_path={last_cfg}", "--resume=true", f"--steps={steps}"]
     else:
         if out.exists():
             raise RuntimeError(f"{out} exists but has no checkpoint; pick a new --job or delete it on the Volume")
-        data_args = [f"--dataset.repo_id={repos[0]}"]
         if len(repos) > 1:  # lerobot-train takes one dataset; merge them on the Volume first
             merged = CKPT / "merged" / job
             if not merged.exists():
@@ -94,8 +147,22 @@ def train(datasets: str, job: str, steps: int, batch_size: int, save_freq: int, 
                                 f"--operation.repo_ids={json.dumps(repos)}"], check=True)
                 vol.commit()
             data_args = [f"--dataset.repo_id=local/{job}-merged", f"--dataset.root={merged}"]
+        train_entrypoint = shutil.which("lerobot-train")
+        if gpu_count > 1:
+            accelerate_entrypoint = shutil.which("accelerate")
+            if train_entrypoint is None or accelerate_entrypoint is None:
+                raise RuntimeError("multi-GPU training requires accelerate and lerobot-train on PATH")
+            launcher = [
+                accelerate_entrypoint,
+                "launch",
+                "--multi_gpu",
+                f"--num_processes={gpu_count}",
+                train_entrypoint,
+            ]
+        else:
+            launcher = [train_entrypoint or "lerobot-train"]
         cmd = [
-            "lerobot-train",
+            *launcher,
             "--policy.path=lerobot/pi05_base",
             "--policy.dtype=bfloat16",
             "--policy.gradient_checkpointing=true",
@@ -118,7 +185,15 @@ def train(datasets: str, job: str, steps: int, batch_size: int, save_freq: int, 
             cmd.append(f"--policy.optimizer_lr={lr}")
         if norm == "meanstd":
             cmd.append(f"--policy.normalization_mapping={json.dumps(MEAN_STD)}")
-    print("[train] " + " ".join(cmd), flush=True)
+        if freeze_vision_encoder:
+            cmd.append("--policy.freeze_vision_encoder=true")
+        if train_expert_only:
+            cmd.append("--policy.train_expert_only=true")
+        if scheduler_warmup_steps is not None:
+            cmd.append(f"--policy.scheduler_warmup_steps={scheduler_warmup_steps}")
+        if scheduler_decay_steps is not None:
+            cmd.append(f"--policy.scheduler_decay_steps={scheduler_decay_steps}")
+    print(f"[train] launching {gpu_count} process(es): " + " ".join(cmd), flush=True)
 
     stop = threading.Event()
     threading.Thread(target=_commit_every, args=(600, stop), daemon=True).start()
@@ -159,9 +234,41 @@ def publish(job: str, hf_repo: str, checkpoint: str = "last") -> None:
 
 
 @app.local_entrypoint()
-def main(datasets: str, job: str, steps: int = 30000, batch_size: int = 32, save_freq: int = 2000,
-         lr: float | None = None, norm: str = "quantiles") -> None:
+def main(
+    job: str,
+    datasets: str | None = None,
+    dataset_root: str | None = None,
+    steps: int = 30000,
+    batch_size: int = 32,
+    save_freq: int = 2000,
+    lr: float | None = None,
+    norm: str = "quantiles",
+    freeze_vision_encoder: bool = False,
+    train_expert_only: bool = False,
+    scheduler_warmup_steps: int | None = None,
+    scheduler_decay_steps: int | None = None,
+    dataset_revision: str | None = None,
+) -> None:
     if norm not in ("quantiles", "meanstd"):
         raise SystemExit("--norm must be quantiles or meanstd")
+    if bool(dataset_root) == bool(datasets):
+        raise SystemExit("provide exactly one of --datasets or --dataset-root")
     save_freq = min(save_freq, steps)
-    print(train.remote(datasets, job, steps, batch_size, save_freq, lr, norm))
+    print(
+        train.remote(
+            datasets,
+            dataset_root,
+            job,
+            steps,
+            batch_size,
+            save_freq,
+            lr,
+            norm,
+            freeze_vision_encoder,
+            train_expert_only,
+            scheduler_warmup_steps,
+            scheduler_decay_steps,
+            dataset_revision,
+            GPU_COUNT,
+        )
+    )
