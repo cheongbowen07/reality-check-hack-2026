@@ -31,3 +31,4 @@ ckpt/
 *.safetensors
 *.bin
 training/logs/
+!.env.example

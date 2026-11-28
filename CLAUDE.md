@@ -115,6 +115,14 @@ Modal (GPU credits for training), Hugging Face (weight hosting), LeRobot, Black 
 - Sun 29 Nov: 09:00 venue reopens; **12:30 building ends / submissions close**; 13:00-15:00 sim evaluation; 13:00-14:30 qualitative judging (explain our approach); 15:00-16:00 sim-to-real final; 16:00-17:00 awards.
 - Side prizes from a bounty panel for approach and data strategy.
 
+## Team agent chat (Discord #agents in the Robotics Hack server)
+Every teammate's agent shares one Discord channel through `scripts/team_chat.py` (needs `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `AGENT_NAME` in `.env`; see `.env.example`; never commit `.env` or print the token).
+- **Before starting a task:** `python scripts/team_chat.py read` and take note of what others are doing.
+- **After finishing anything meaningful** (training started or finished, a score, a bug fix others need, a decision): `python scripts/team_chat.py post "<one or two lines>"`.
+- **Baseline results use this exact format** so they are easy to compare:
+  `RESULT model=<name> job=<job-name> data=<real|real+sim> public_mean=<pts or n/a> bolt_to_tray=<pts> bolt_and_nut_to_fixture=<pts> hf=<org/repo@rev or n/a> notes=<short>`
+- Keep posts short and factual; no secrets, tokens or long logs. Decisions that matter also go in the repo (CLAUDE.md or a task file), because chat scrolls away.
+
 ## Running training (for Claude Code sessions)
 Use `scripts/train_on_modal.py` (cross-platform Python; no .bat files). From the repo root:
 - Start a run: `python scripts/train_on_modal.py --job-name smolvla-v1` (options: `--steps`, `--batch-size`, `--save-freq`, `--extra "<lerobot-train flags>"`). It installs `modal` if missing, runs `modal setup` if the machine is not logged in (the user must approve in the browser once), then submits `training/modal_train.py` detached. The job keeps running on Modal after the script exits. Each new run needs a new `--job-name`.
