@@ -13,6 +13,31 @@ PYTHONPATH=. MUJOCO_GL=cgl .venv/bin/python "$HOME/Robotics and AI/reality-check
 
 `--verbose` prints the pinch point and the part pose after each move. `--render` renders the cameras (slower; images are needed only for recording data).
 
+## Code layout
+
+- `policy/scene.py`: `SceneState`, the only thing the controller knows about the table (parts, seats, goals, world metres). `scene_from_env` fills it from the simulator's true state.
+- `policy/controller.py`: the planning and IK. It reads a `SceneState` and drives a small "world" interface (`target`, `q`, `scene`, `step()`).
+- `expert/scripted.py`: the in-process world, backed by `rc_engine` (this CLI, and `record.py`).
+- `policy/expert_policy.py`: the same controller behind `/act`. It runs in a thread per episode, and each `step()` waits for the next observation. Entry point `policy.expert_policy:ExpertPolicy`.
+
+## Run it as a policy (oracle, local only)
+
+The policy needs a scene source. Until perception exists, that's the true scene from a local side channel. Judging has no such channel, so **this can't be submitted**.
+
+```bash
+# 1. arm model for the policy's IK (once; mujoco 4.0.1 like the judged image)
+cd ~/Downloads/reality-check-practice/engine
+PYTHONPATH=. .venv/bin/python "$REPO/tools/export_arm.py" /tmp/rc-oracle-weights
+# 2. engine + true-scene side channel on :8091
+PYTHONPATH=. MUJOCO_GL=cgl .venv/bin/python "$REPO/tools/oracle_engine.py" --tasks bolt_to_tray,bolt_and_nut_to_fixture
+# 3. policy (from the repo; .venv is the main checkout's)
+RC_WEIGHTS_DIR=/tmp/rc-oracle-weights RC_ORACLE_URL=http://127.0.0.1:8091 PYTHONPATH=rc_sdk:. .venv/bin/python -m rc_sdk --port 8081 --policy policy.expert_policy:ExpertPolicy
+# 4. score
+cd ~/Downloads/reality-check-practice/runner && uv run python -m rc_runner.practice --engine http://127.0.0.1:8090 --policy http://127.0.0.1:8081 --tasks bolt_to_tray,bolt_and_nut_to_fixture --seeds 0-3 --judged --scenario-seconds 60
+```
+
+Seeds 0–3, Sat 28 Nov: `bolt_to_tray` 4/4 (105.00 mean), `bolt_and_nut_to_fixture` 3/4 (59.73 mean), public mean 82.37. `/act` p50 1.7 ms, at most 3.1 s per repetition.
+
 ## How it works
 
 - **IK:** damped least squares on the pinch point. That's 8.2 cm below the `gripperframe` site, between the pads. Orientation is included. The IK runs on a scratch copy of the MuJoCo data.
