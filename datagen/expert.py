@@ -546,7 +546,8 @@ class Expert:
             radial = np.array([centre[0], centre[1], 0.0])
             if np.linalg.norm(radial) > 1e-6:
                 k = unit(np.cross(UP, unit(radial)))
-                for th in (math.radians(20), math.radians(35)):
+                # outward first (far parts); inward for parts close to the base, where the elbow folds
+                for th in (math.radians(20), math.radians(35), math.radians(-20), math.radians(-35)):
                     Rt = rot_axis(k, -th) @ R
                     if self._grasp_reachable(Rt, centre, width, depth, floor, approach):
                         R = Rt
