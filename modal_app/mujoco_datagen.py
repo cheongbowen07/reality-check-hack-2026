@@ -23,7 +23,7 @@ IGNORE = ["**/__pycache__", "**/*.pyc"]
 if modal.is_local() and "class SafetyBox" not in (PACK_ENGINE / "rc_engine" / "arm_limits.py").read_text():
     raise SystemExit(f"{PACK_ENGINE} predates the protective stop: point RC_PACK_ENGINE at the a4979fcf bundle's engine")
 # Below 30/40 planner successes on seeds 0-39 with that engine: not worth the containers.
-DROP = {"var_bolt_m30_tray_standing"}
+DROP: set[str] = set()
 # The stacks the policy data covers worst: M24/M30 bolts into the hole and standing in the tray, bolt
 # through a washer. Kept even where under 30/40 (M30 standing): only successful episodes are recorded.
 FOCUS = ["var_bolt_m24_hole", "var_bolt_m30_hole", "var_bolt_m24_tray_standing", "var_bolt_m30_tray_standing",
