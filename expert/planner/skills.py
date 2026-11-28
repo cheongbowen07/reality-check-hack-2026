@@ -315,9 +315,9 @@ def topple_nut(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float
     if np.dot(axis, _away_from_fixture(scene, pos)) < 0:
         axis = -axis  # fall away from the fixture
     yaw = nearest_down(tr.ref.rot, closing_yaw(axis[:2]))  # the pads' broad faces push along the closing axis
-    pad_z = 0.75 * info.across_flats + PAD_HALF  # pads touch only the top quarter of the standing nut
+    pad_z = 0.85 * info.across_flats + PAD_HALF  # pads touch only the top 15% of the standing nut
     start = pos - axis * (0.5 * info.thickness + 0.02)
-    end = pos + axis * 0.02
+    end = pos + axis * max(0.02, 0.75 * info.across_flats)  # far enough that the top passes over the base edge
     depth = pad_depth_for_width(0.0)
     tr.gripper = 0.0
     yield from move(tr, Pose.down([start[0], start[1], pad_z + depth + 0.08], yaw), speed=fast, phase="topple_approach")

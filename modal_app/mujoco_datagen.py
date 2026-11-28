@@ -1,0 +1,102 @@
+"""Planner-expert demos in the judge's engine (rc_engine, MuJoCo 4.0.1) on Modal CPU workers.
+
+Each worker records one shard (one task, a run of seeds, one variation profile) with
+datagen/mujoco_record.py and copies it to the `rc-datasets` Volume under shards/<run>/<shard>/.
+The kit's engine is uploaded from the local pack (it is not in the repo); set RC_PACK_ENGINE if it lives
+somewhere else.
+
+    modal run modal_app/mujoco_datagen.py --plan-name smoke --run smoke1
+    modal run modal_app/mujoco_datagen.py --plan-name full --run v1
+"""
+
+import json
+import os
+from pathlib import Path
+
+import modal
+
+REPO = Path(__file__).resolve().parents[1]
+PACK_ENGINE = Path(os.environ.get("RC_PACK_ENGINE", REPO / "reality-check-contestant-pack/reality-check-practice/engine"))
+IGNORE = ["**/__pycache__", "**/*.pyc"]
+
+image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("libegl1", "libgl1", "libglx-mesa0", "libgl1-mesa-dri", "libosmesa6", "ffmpeg")
+    .pip_install("mujoco==4.0.1", "lerobot==0.4.4")
+    .env({"MUJOCO_GL": "osmesa", "PYOPENGL_PLATFORM": "osmesa", "PYTHONPATH": "/opt/engine:/opt/repo",
+          "HF_HUB_DISABLE_TELEMETRY": "1"})
+    .add_local_dir(PACK_ENGINE / "rc_engine", "/opt/engine/rc_engine", ignore=IGNORE)
+    .add_local_dir(REPO / "expert", "/opt/repo/expert", ignore=IGNORE)
+    .add_local_dir(REPO / "datagen", "/opt/repo/datagen", ignore=IGNORE)
+)
+volume = modal.Volume.from_name("rc-datasets", create_if_missing=True, version=2)
+app = modal.App("rc-mujoco-datagen")
+
+
+@app.function(image=image, cpu=2.0, memory=6144, timeout=4 * 3600, volumes={"/data": volume}, retries=1)
+def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str) -> dict:
+    import shutil
+    import time
+
+    from datagen.mujoco_record import record
+
+    t0 = time.time()
+    local = Path("/tmp/shards") / name
+    if local.exists():
+        shutil.rmtree(local)
+    dest = Path("/data/shards") / run / name
+    if (dest / "meta" / "info.json").exists():
+        return {"name": name, "skipped": "exists"}
+    res = record(task_id, list(seeds), local, profile=profile, repo_id=f"local/{name}",
+                 log=lambda m: print(m, flush=True))
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(local, dest)
+    volume.commit()
+    res.update(name=name, wall_s=round(time.time() - t0, 1))
+    print(json.dumps(res), flush=True)
+    return res
+
+
+@app.function(image=image, cpu=1.0)
+def list_variants() -> list:
+    from expert.planner.variants import VARIANTS
+
+    return list(VARIANTS)
+
+
+def plan(kind: str) -> list[tuple[str, list, str]]:
+    """(task, seeds, profile) per shard. Seeds start at 10000: 0-199 stay our evaluation seeds."""
+    variants = [v for v in list_variants.remote() if not v.startswith("var_washer_over")]  # not implemented yet
+    public = ["bolt_to_tray", "bolt_and_nut_to_fixture"]
+    if kind == "smoke":
+        return [("bolt_to_tray", [10000, 10001], "public"), ("var_bolt_m24_nut_m36_fixture", [10000], "wide")]
+    if kind == "full":
+        per_public, per_variant, shard = 480, 80, 16
+    elif kind == "medium":
+        per_public, per_variant, shard = 96, 16, 16
+    else:
+        raise ValueError(kind)
+    jobs = []
+    for tasks, n in ((public, per_public), (variants, per_variant)):
+        for t in tasks:
+            for i, s0 in enumerate(range(10000, 10000 + n, shard)):
+                jobs.append((t, list(range(s0, s0 + shard)), "wide" if i % 3 == 2 else "public"))
+    return jobs
+
+
+@app.local_entrypoint()
+def main(plan_name: str = "smoke", run: str = "smoke1"):
+    jobs = plan(plan_name)
+    args = [(t, seeds, prof, run, f"{t}__{seeds[0]}_{seeds[-1]}__{prof}") for t, seeds, prof in jobs]
+    print(f"{len(args)} shards, {sum(len(a[1]) for a in args)} seeds", flush=True)
+    results = []
+    for res in record_shard.starmap(args, return_exceptions=True, order_outputs=False):
+        if isinstance(res, Exception):
+            res = {"error": f"{type(res).__name__}: {res}"[:500]}
+        results.append(res)
+        print(json.dumps(res), flush=True)
+    kept = sum(r.get("kept", 0) for r in results)
+    frames = sum(r.get("frames", 0) for r in results)
+    print(f"DONE {run}: {len(results)} shards, kept {kept} episodes, {frames} frames", flush=True)

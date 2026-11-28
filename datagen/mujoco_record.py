@@ -30,6 +30,7 @@ from PIL import Image
 
 JOINTS = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
 CAMS = ["wrist", "left", "right"]
+JOINT_LIMIT = np.array([6.28319, 6.28319, 2.792526803190927, 6.28319, 6.28319, 6.28319])
 JPEG_QUALITY = 90  # rc_engine's default --jpeg-quality; policy images are 4:4:4 (subsampling 0)
 
 # Our own widened data-generation ranges, loaded through the engine's eval-profile hook (the only way to
@@ -114,7 +115,7 @@ def record(task_id: str, seeds: list[int], out: Path, *, profile: str = "public"
         frames: list[dict] = []
 
         def rec(obs, dq, grip):
-            T = np.clip(env.target + np.clip(dq, -0.05, 0.05), -6.28319, 6.28319)
+            T = np.clip(env.target + np.clip(dq, -0.05, 0.05), -JOINT_LIMIT, JOINT_LIMIT)
             frames.append({
                 "observation.state": np.concatenate([obs.joint_pos, [obs.gripper]]).astype(np.float32),
                 "observation.velocity": np.asarray(obs.joint_vel, dtype=np.float32),
