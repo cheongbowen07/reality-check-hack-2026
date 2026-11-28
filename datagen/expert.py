@@ -538,7 +538,8 @@ class Expert:
 
     def _pick(self, name: str, R: np.ndarray, centre: np.ndarray, width: float,
               depth: float = 0.016, approach: float = 0.07, floor: float = TABLE_CLEAR,
-              carry: float = 1.0, lift: float = 0.10, close_gap: float | None = None) -> Iterator[JointDelta]:
+              carry: float = 1.0, lift: float = 0.10, close_gap: float | None = None,
+              ramp: int = 0, attempts: int = 1, retry_offset: np.ndarray | None = None) -> Iterator[JointDelta]:
         gap = min(0.125, width + 0.035)
         if not self._grasp_reachable(R, centre, width, depth, floor, approach):
             # Near the edge of reach a straight-down grasp puts the wrist past the safety box: lean the
@@ -562,23 +563,42 @@ class Expert:
         else:
             yield from self._transit(pre, R)
         refine = getattr(self.env, "refine_part", None)
-        if refine is not None:  # look again from just above with the wrist camera
-            yield from self._hold(3)
-            yield SYNC
-            p0, R0 = self.pose(name)
-            if refine(name):
-                p1, R1 = self.pose(name)
-                centre, R = _rigid_correct(centre, R, p0, R0, p1, R1, self.part(name).shape)
-                p = self.grasp_tcp(centre, R, width, depth, floor=floor)
+        opening = getattr(self.env, "grip_opening", None)  # measured opening (policy-side world only)
+        for attempt in range(attempts):
+            if attempt:  # it slipped out as the fingers closed: open, back up, look again, retry lower
+                yield from self._set_grip(cmd_for_gap(gap), steps=4)
                 yield from self._move(p - R[:, 2] * approach, R, speed=0.10, fine=True)
-        yield from self._set_grip(cmd_for_gap(gap), steps=2)
-        # The grasp itself stays slow in every mode: small parts (the 9 g M16 bolt) are knocked or
-        # dropped by a faster descent, a shorter close or a quicker lift.
-        yield from self._move(p, R, speed=0.12, fine=True)
-        yield from self._settle()
-        z0 = self.pose(name)[0][2]
-        yield from self._set_grip(0.0 if close_gap is None else cmd_for_gap(close_gap), steps=14)
-        yield SYNC
+                if retry_offset is not None:
+                    centre = centre + retry_offset
+                floor = max(floor - 0.001, 0.0005)
+                p = self.grasp_tcp(centre, R, width, depth, floor=floor)
+            if refine is not None:  # look again from just above with the wrist camera
+                yield from self._hold(3)
+                yield SYNC
+                p0, R0 = self.pose(name)
+                if refine(name):
+                    p1, R1 = self.pose(name)
+                    centre, R = _rigid_correct(centre, R, p0, R0, p1, R1, self.part(name).shape)
+                    p = self.grasp_tcp(centre, R, width, depth, floor=floor)
+                    yield from self._move(p - R[:, 2] * approach, R, speed=0.10, fine=True)
+            yield from self._set_grip(cmd_for_gap(gap), steps=2)
+            # The grasp itself stays slow in every mode: small parts (the 9 g M16 bolt) are knocked or
+            # dropped by a faster descent, a shorter close or a quicker lift.
+            yield from self._move(p, R, speed=0.12, fine=True)
+            yield from self._settle()
+            z0 = self.pose(name)[0][2]
+            target = 0.0 if close_gap is None else cmd_for_gap(close_gap)
+            if ramp:  # close gradually so a thin ring seats against the pads before full force
+                c0 = self.grip
+                for i in range(1, ramp + 1):
+                    yield from self._set_grip(c0 + (target - c0) * i / ramp, steps=1)
+                yield from self._set_grip(target, steps=8)
+            else:
+                yield from self._set_grip(target, steps=14)
+            yield SYNC
+            if attempt + 1 < attempts and opening is not None and opening() < 0.15:
+                continue
+            break
         hook = getattr(self.env, "on_grasp", None)
         if hook is not None:
             hook(name, width)  # a policy-side world attaches its pose estimate to the gripper
@@ -934,7 +954,8 @@ class Expert:
         R = topdown(finger)
         if part.shape == "washer":
             Rw, cw, ww = self._washer_bore_grasp(name)
-            yield from self._pick(name, Rw, cw, ww, depth=0.004, floor=0.0015)
+            yield from self._pick(name, Rw, cw, ww, depth=0.004, floor=0.0015, ramp=8, attempts=2,
+                                  retry_offset=0.0015 * unit(cw - pos))
         else:
             yield from self._pick(name, R, pos, width, depth=0.010)
         seat = self.env.seats[goal.seat]
@@ -991,15 +1012,26 @@ class Expert:
         part = self.part(name)
         pos, rot = self.pose(name)
         Rw, cw, ww = self._washer_bore_grasp(name)
-        yield from self._pick(name, Rw, cw, ww, depth=0.004, floor=0.0015)
+        yield from self._pick(name, Rw, cw, ww, depth=0.004, floor=0.0015, ramp=8, attempts=2,
+                              retry_offset=0.0015 * unit(cw - pos))
         _, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 2] * np.sign(Rp[2, 2]), UP)) @ Rp
         # Resting on the face (friction holds it), then open only enough to unclamp and lift the inner pad
         # straight out: a full open swings the inner pad up on its four-bar arc and flings the washer.
-        z = seat.top_z + 0.5 * part.thickness + 0.001
-        yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
-                               release_gap=ww + 0.006, retreat=0.04)
+        # Pressed lightly onto the face, unclamped wide enough that the outer pad lets go, then the inner
+        # pad (inside the bore, pressing on the ring's inner edge) steps 4 mm in off that edge before a
+        # short lift: otherwise the ring hangs on the inner pad, rises with it and falls off-centre.
+        z = seat.top_z + 0.5 * part.thickness - 0.001
+        target = np.array([seat.xy[0], seat.xy[1], z])
+        yield from self._place(name, target, R_part, above=0.05, release_gap=ww + 0.012, retreat=0.0)
+        p, R = self.tcp()
+        u = np.array([p[0] - target[0], p[1] - target[1], 0.0])  # washer centre -> clamp side
+        u = unit(u) if np.linalg.norm(u) > 1e-6 else np.zeros(3)
+        yield from self._move(p - 0.004 * u, R, speed=0.03, fine=True)
+        yield from self._move(p - 0.004 * u + UP * 0.015, R, speed=0.05, fine=True)
         yield from self._set_grip(1.0, steps=6)
+        p, R = self.tcp()
+        yield from self._move(p + UP * 0.04, R, speed=0.15, fine=True)
 
     def _bolt_to_hole(self, name, seat, tilt: float = math.radians(15), toward_head: float = 0.0):
         part = self.part(name)

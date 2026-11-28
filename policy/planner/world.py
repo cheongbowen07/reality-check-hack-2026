@@ -273,6 +273,10 @@ class PolicyWorld:
         pp, Rp = self._poses[name]
         self.held = (name, R_site.T @ Rp, R_site.T @ (pp - p_site))
 
+    def grip_opening(self) -> float:
+        """Measured gripper opening (0 closed .. 1 open) at the last observation."""
+        return self.gripper
+
     def grasp_ok(self, name: str, width: float) -> bool:
         # Closed on nothing reads ~0.07; anything held keeps the fingers measurably apart.
         return self.gripper > 0.11
