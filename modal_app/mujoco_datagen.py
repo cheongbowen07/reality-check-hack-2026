@@ -33,8 +33,10 @@ volume = modal.Volume.from_name("rc-datasets", create_if_missing=True, version=2
 app = modal.App("rc-mujoco-datagen")
 
 
-@app.function(image=image, cpu=4.0, memory=8192, timeout=4 * 3600, volumes={"/data": volume}, retries=1)
-def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str) -> dict:
+@app.function(image=image, cpu=4.0, memory=8192, timeout=4 * 3600, volumes={"/data": volume}, retries=1,
+              max_containers=int(os.environ.get("RC_DATAGEN_MAX", "150")))  # workspace cap is 250 containers
+def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str, noise: float = 0.0,
+                 action: str = "step") -> dict:
     import shutil
     import time
 
@@ -47,8 +49,8 @@ def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str) -
     dest = Path("/data/shards") / run / name
     if (dest / "meta" / "info.json").exists():
         return {"name": name, "skipped": "exists"}
-    res = record(task_id, list(seeds), local, profile=profile, repo_id=f"local/{name}",
-                 log=lambda m: print(m, flush=True))
+    res = record(task_id, list(seeds), local, profile=profile, repo_id=f"local/{name}", noise=noise,
+                 action=action, log=lambda m: print(m, flush=True))
     if dest.exists():
         shutil.rmtree(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -59,6 +61,48 @@ def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str) -
     return res
 
 
+@app.function(image=image, cpu=2.0, memory=4096, timeout=2 * 3600, volumes={"/data": volume})
+def dump_poses(run: str, name: str) -> dict:
+    """Body/camera poses per frame for every kept episode of one shard (datagen/pose_dump.py)."""
+    from datagen.pose_dump import dump_shard
+
+    shard = Path("/data/shards") / run / name
+    if (shard / "isaac_poses").exists() and any((shard / "isaac_poses").iterdir()):
+        return {"shard": name, "skipped": "exists"}
+    res = dump_shard(shard, log=lambda m: print(m, flush=True))
+    volume.commit()
+    return res
+
+
+@app.function(image=image, cpu=8.0, memory=32768, timeout=3 * 3600, volumes={"/data": volume},
+              secrets=[modal.Secret.from_name("huggingface")])
+def prepare_real(name: str = "real_v1", washer_source: str = "annotations") -> dict:
+    """The real demonstrations, audited and re-encoded with our features (datagen/prepare_real.py), as
+    shard /data/shards/real/<name>."""
+    import shutil
+    import subprocess
+
+    dest = Path("/data/shards/real") / name
+    if (dest / "meta" / "info.json").exists():
+        return {"skipped": str(dest)}
+    local = Path("/tmp/real") / name
+    shutil.rmtree(local, ignore_errors=True)
+    local.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["python", "-m", "datagen.prepare_real", "--out", str(local), "--washer-source", washer_source,
+                    "--cache-dir", "/tmp/hf"], check=True, cwd="/opt/repo")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(local, dest)
+    volume.commit()
+    info = json.loads((dest / "meta" / "info.json").read_text())
+    return {k: info[k] for k in ("total_episodes", "total_frames")}
+
+
+@app.function(image=image, cpu=1.0, volumes={"/data": volume})
+def list_shards(run: str) -> list:
+    root = Path("/data/shards") / run
+    return sorted(p.name for p in root.iterdir() if (p / "meta" / "info.json").exists()) if root.exists() else []
+
+
 @app.function(image=image, cpu=1.0)
 def list_variants() -> list:
     from expert.planner.variants import VARIANTS
@@ -66,14 +110,19 @@ def list_variants() -> list:
     return list(VARIANTS)
 
 
-def plan(kind: str) -> list[tuple[str, list, str]]:
-    """(task, seeds, profile) per shard. Seeds start at 10000: 0-199 stay our evaluation seeds."""
+def plan(kind: str) -> list[tuple]:
+    """(task, seeds, profile, noise) per shard. Seeds start at 10000: 0-199 stay our evaluation seeds.
+    `noisy` (run v2): new seeds from 20000, every shard with DART noise 0.006, half of them wide."""
     variants = list_variants.remote()
     public = ["bolt_to_tray", "bolt_and_nut_to_fixture"]
     if kind == "smoke":
-        return [("bolt_to_tray", [10000, 10001], "public"), ("var_bolt_m24_nut_m36_fixture", [10000], "wide")]
+        return [("bolt_to_tray", [10000, 10001], "public", 0.0), ("var_bolt_m24_nut_m36_fixture", [10000], "wide", 0.0)]
+    first, noise, wide_every = 10000, 0.0, 3
     if kind == "full":
         per_public, per_variant, shard = 480, 80, 16
+    elif kind == "noisy":
+        per_public, per_variant, shard = 320, 64, 16
+        first, noise, wide_every = 20000, 0.006, 2
     elif kind == "medium":
         per_public, per_variant, shard = 96, 16, 16
     else:
@@ -81,15 +130,27 @@ def plan(kind: str) -> list[tuple[str, list, str]]:
     jobs = []
     for tasks, n in ((public, per_public), (variants, per_variant)):
         for t in tasks:
-            for i, s0 in enumerate(range(10000, 10000 + n, shard)):
-                jobs.append((t, list(range(s0, s0 + shard)), "wide" if i % 3 == 2 else "public"))
+            for i, s0 in enumerate(range(first, first + n, shard)):
+                jobs.append((t, list(range(s0, s0 + shard)), "wide" if i % wide_every == wide_every - 1 else "public", noise))
     return jobs
 
 
 @app.local_entrypoint()
-def main(plan_name: str = "smoke", run: str = "smoke1"):
+def main(plan_name: str = "smoke", run: str = "smoke1", poses: bool = False, real: bool = False,
+         action: str = "step"):
+    if real:  # modal run modal_app/mujoco_datagen.py --real
+        print(json.dumps(prepare_real.remote()), flush=True)
+        return
+    if poses:  # dump Isaac re-render poses for every finished shard of `run`
+        names = list_shards.remote(run)
+        print(f"{len(names)} shards", flush=True)
+        for res in dump_poses.starmap([(run, n) for n in names], return_exceptions=True, order_outputs=False):
+            print(json.dumps(res if not isinstance(res, Exception) else {"error": repr(res)[:300]}), flush=True)
+        return
     jobs = plan(plan_name)
-    args = [(t, seeds, prof, run, f"{t}__{seeds[0]}_{seeds[-1]}__{prof}") for t, seeds, prof in jobs]
+    args = [(t, seeds, prof, run, f"{t}__{seeds[0]}_{seeds[-1]}__{prof}" +
+             (f"__n{noise:g}" if noise else "") + ("__tgt" if action == "target" else ""), noise, action)
+            for t, seeds, prof, noise in jobs]
     print(f"{len(args)} shards, {sum(len(a[1]) for a in args)} seeds", flush=True)
     results = []
     for res in record_shard.starmap(args, return_exceptions=True, order_outputs=False):

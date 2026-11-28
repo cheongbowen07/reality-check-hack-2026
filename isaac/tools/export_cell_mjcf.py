@@ -23,11 +23,23 @@ import numpy as np  # noqa: E402
 from rc_engine.tasks import tabletop  # noqa: E402
 
 
+KIT_COPIES = 2  # instances of each kit part in the "kit" cell (a task uses each part at most twice)
+
+
 def build_spec(task_id: str) -> mujoco.MjSpec:
-    task = tabletop.TASKS[task_id]
+    """`task_id` a public task, or "kit": every kit part KIT_COPIES times as bodies part_kit_<part_id>_<k>
+    (the Isaac re-render cell; their poses come from recorded episodes)."""
     spec = tabletop.robot_spec()
     spec.option.timestep = tabletop.PHYSICS_DT
     tabletop._room(spec)
+    if task_id == "kit":
+        tabletop.add_fixture(spec, tabletop.FIXTURE_SPEC, tabletop.BODY_MESH)
+        for i, (pid, part) in enumerate(sorted(tabletop.KIT.items())):
+            for k in range(KIT_COPIES):
+                spawn = tabletop.Spawn((0.40 + 0.05 * i, -0.45 - 0.08 * k), (0.0, 0.0), 0.0, 0.0)
+                tabletop._add_part(spec, tabletop.TaskPart(f"kit_{pid}_{k}", part, spawn))
+        return spec
+    task = tabletop.TASKS[task_id]
     tabletop.add_fixture(spec, task.fixture_spec or tabletop.FIXTURE_SPEC, task.fixture_mesh or tabletop.BODY_MESH)
     for task_part in task.parts:
         tabletop._add_part(spec, task_part)
@@ -150,7 +162,7 @@ def flatten_nested_frames(xml: str) -> tuple[str, int]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--task", default="bolt_to_tray", choices=sorted(tabletop.TASKS))
+    parser.add_argument("--task", default="bolt_to_tray", choices=sorted(tabletop.TASKS) + ["kit"])
     parser.add_argument("--out", type=Path, default=REPO / "build/cell")
     args = parser.parse_args()
 

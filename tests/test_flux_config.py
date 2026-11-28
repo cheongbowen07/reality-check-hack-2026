@@ -23,6 +23,7 @@ sys.path.insert(0, str(REPO))
 
 from flux import resolve_config  # noqa: E402
 
+pytest.importorskip("torch")  # flux_action is vendored at the repo root, so check its runtime deps
 flux_action = pytest.importorskip("flux_action")
 
 N_EPISODES, N_FRAMES, VAL_EPISODES = 3, 40, 1
