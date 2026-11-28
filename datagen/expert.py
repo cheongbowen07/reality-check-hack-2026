@@ -1140,12 +1140,9 @@ class Expert:
             return  # ~60 steps: not worth risking the 1200-step budget for precision
         part = self.part(name)
         goal = next((g for g in self.env.task.goals if g.part == name), None) or _Goal(name, seat.seat_id)
-        if not getattr(goal, "on", "") and getattr(part, "part_id", "") != "bolt_m16x50":
-            # Only the M16 (head 4 mm down in the chamfer) leans enough for the press to pay: Q 0.5 -> 1.0 for
-            # its ~60 steps. The M24 gained ~0.1 Q for the same steps (about neutral; hidden task 4 lost a
-            # deterministic -2 while it was on), the M30 head rests on the flat face and does not lean.
-            # A bolt through a washer is always pressed: its head must settle flat on the washer.
-            return
+        if not getattr(goal, "on", "") and self.env.head_sink(part, seat) < 0.0005:
+            return  # a head on the flat top face (M30 straight in its hole) does not lean: pressing only costs
+            # time. A bolt through a washer is always pressed: its head must settle flat on the washer.
         seated, _ = self.env.seated_pose(goal)  # head on the chamfer, or on the washer under it
         head_top = float(seated[2]) + part.head_local_x + 0.5 * part.head_height
         _, R0 = self.tcp()
