@@ -1,0 +1,161 @@
+"""Run the bundle's judged episode loop with local engine and policy adapters."""
+
+import json
+import threading
+import time
+from statistics import mean
+
+from rc_engine.episode import EngineError, EpisodeManager
+from rc_engine.score import SCORER
+from rc_engine.tasks import variation
+from rc_engine.tasks.tabletop import TabletopEnv
+from rc_runner.episode import EpisodeSettings, build_envelope, run_episode
+from rc_runner.errors import ActionRejected, EngineInfraError
+from rc_runner.motion import MotionViolation, clamp_action
+from rc_runner.policy_client import ActResult, DEFAULT_MAX_RESPONSE_BYTES, PolicyFailure
+from rc_sdk.contract import observation_error
+
+from datagen.mujoco_record import use_profile
+from expert.planner.kinematics import Arm
+from expert.planner.motion import Tracker
+from expert.planner.rc_scene import PlannerExpert, RcScene
+from expert.planner.skills import goal_script
+from expert.planner.variants import task
+
+from eval.plan import PUBLIC_TASKS
+
+EXPECTED_EXPERT_SCORE = 106.95
+
+
+class LocalEngine:
+    def __init__(self, task_id, *, wide=False):
+        self.env = TabletopEnv(task(task_id))
+        self.manager = EpisodeManager({task_id: self.env}, jpeg_quality=90)
+        if wide:
+            use_profile(self.env, "wide")
+
+    def reset(self, task_id, seed, **options):
+        return self.manager.reset({"task_id": task_id, "seed": seed, **options})
+
+    def step(self, episode_id, step, action):
+        try:
+            return self.manager.step({"episode_id": episode_id, "step": step, "action": action})
+        except EngineError as exc:
+            if exc.code == "policy_protocol_violation":
+                raise ActionRejected(str(exc)) from exc
+            raise EngineInfraError(str(exc)) from exc
+
+
+class LocalPolicy:
+    def __init__(self, policy):
+        self.policy = policy
+        self.lock = threading.Lock()
+        self.latencies = []
+
+    def act(self, body, *, episode_id, step, request_finished=None, **_):
+        observation = json.loads(body)
+        error = observation_error(observation)
+        if error:
+            raise EngineInfraError(error)
+        with self.lock:
+            start = time.monotonic()
+            try:
+                action = self.policy.act(observation)
+            finally:
+                elapsed = time.monotonic() - start
+                self.latencies.append(elapsed * 1000)
+                if request_finished is not None:
+                    request_finished(elapsed)
+        response = json.dumps({"episode_id": episode_id, "step": step, "action": action})
+        if len(response.encode()) > DEFAULT_MAX_RESPONSE_BYTES:
+            raise PolicyFailure("policy_error", "/act response exceeded 2 MiB")
+        return ActResult(action, 1, elapsed * 1000, request_seconds=elapsed)
+
+
+class ExpertPolicy:
+    def __init__(self, env):
+        self.env = env
+
+    def act(self, obs):
+        if obs["step"] == 0:
+            self.tracker = Tracker(Arm(self.env.model), obs["proprio"]["joint_pos"], gripper=1.0)
+            self.script = goal_script(RcScene(self.env), self.tracker, list(self.env.task.goals))
+        else:
+            self.tracker.observe(obs["proprio"]["joint_pos"], self.env.target)
+        cmd = next(self.script)
+        return {"type": "joint_delta", "values": cmd.delta.tolist(), "gripper": float(cmd.gripper)}
+
+
+def warmup(engine, policy, task_id):
+    setup = engine.reset(task_id, 0, options={"profile": "public"})
+    obs = setup["observation"]
+    warmup_id = f"warmup-{setup['episode_id']}"
+    body = build_envelope(obs, warmup_id, 0)
+    for _ in range(3):
+        result = policy.act(body, episode_id=warmup_id, step=0)
+        try:
+            clamp_action(result.action, setup["simulator_state"]["target"])
+        except MotionViolation:
+            pass
+
+
+def repetition(engine, policy, task_id, seed, ordinal, profile):
+    spec = engine.env.spec
+    info = {"task_id": task_id, "wire_id": spec.policy_task_id(), "control_hz": spec.control_hz,
+            "episode_length": spec.episode_length}
+    start = time.monotonic()
+    policy.latencies.clear()
+    result = run_episode(
+        engine=engine, policy=policy, task=info, label=task_id, seed=seed, ordinal=ordinal,
+        settings=EpisodeSettings(judged=True),
+        episode_options={"profile": "eval" if profile == "eval" else "public"},
+    )
+    with policy.lock:
+        latencies = list(policy.latencies)
+    return {
+        "seed": seed, "profile": profile, "score": result.score or 0.0, "success": result.success,
+        "steps": result.steps, "act_calls": len(latencies), "act_seconds": sum(latencies) / 1000,
+        "end_reason": result.end_reason or ("done" if result.success else "step_limit"),
+        "failure_code": result.failure_code, "wall_seconds": time.monotonic() - start,
+    }
+
+
+def grade(task_id, seeds, policy_factory, pack=None):
+    if pack:
+        variation.load_eval_profile(pack)
+    has_eval = variation.eval_profile() is not None
+    engine = LocalEngine(task_id, wide=not has_eval)
+    policy = LocalPolicy(policy_factory())
+    warmup(engine, policy, task_id)
+    rows = []
+    for i, seed in enumerate(seeds):
+        profile = ("public" if i else "eval") if has_eval else "wide"
+        row = repetition(engine, policy, task_id, seed, i + 1, profile)
+        print(json.dumps({"task": task_id, **row}), flush=True)
+        rows.append(row)
+    return {"task": task_id, "episodes": rows, **summarize(rows)}
+
+
+def summarize(rows):
+    calls = sum(r["act_calls"] for r in rows)
+    return {
+        "mean_score": mean(r["score"] for r in rows),
+        "success_rate": mean(r["success"] for r in rows),
+        "mean_act_ms": 1000 * sum(r["act_seconds"] for r in rows) / calls if calls else None,
+    }
+
+
+def validate_expert():
+    task_id = PUBLIC_TASKS[0]
+    engine = LocalEngine(task_id)
+    row = repetition(engine, LocalPolicy(ExpertPolicy(engine.env)), task_id, 0, 1, "public")
+    reference = LocalEngine(task_id)
+    recorder_rollout = PlannerExpert(reference.env).run(0)
+    result = {"scorer": SCORER, "grader": row, "recorder_rollout": recorder_rollout,
+              "expected_recorder_score": EXPECTED_EXPERT_SCORE}
+    print(json.dumps(result), flush=True)
+    if not row["success"] or row["steps"] != recorder_rollout["steps"] or not (
+        round(row["score"], 2) == recorder_rollout["score"] == EXPECTED_EXPERT_SCORE
+    ):
+        raise RuntimeError("expert validation did not match the recorder")
+    return result
