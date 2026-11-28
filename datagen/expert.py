@@ -1856,7 +1856,10 @@ class Expert:
         yield from self._pick(name, R, pos, part.thickness, depth=0.012, lift=0.05)
         _, Rp = self.pose(name)
         _, Rt = self.tcp()
-        R_part = rot_axis(Rt[:, 0], math.radians(60)) @ Rp
+        # Either way round falls flat. Offering -60 deg too lets the gripper body face away from the fixture
+        # without the half-turn candidate (a ~pi wrist-3 turn: 92 of a 103-step drop on fixture seed 1).
+        signs = (1.0, -1.0) if os.environ.get("RC_NUT_TILT_BOTH", "1") == "1" else (1.0,)
+        R_part = [rot_axis(Rt[:, 0], sgn * math.radians(60)) @ Rp for sgn in signs]
         def lowest(Rq, part=part):
             a = Rq[:, 2]
             return 0.5 * part.thickness * abs(a[2]) + part.across_flats / math.sqrt(3) * math.sqrt(max(0.0, 1 - a[2] ** 2))
