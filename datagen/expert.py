@@ -526,6 +526,16 @@ class Expert:
                 yield self._cmd(prev + (q - prev) * k / sub)
             prev, f_prev = q, f
 
+    def _has_washer_goal(self) -> bool:
+        """True when any goal in the task involves a washer (washer itself or bolt-through-washer)."""
+        for g in self.env.task.goals:
+            if self.part(g.part).shape == "washer":
+                return True
+            on = getattr(g, "on", "")
+            if on and on in self.env._parts and self.part(on).shape == "washer":
+                return True
+        return False
+
     def _stream_retime(self, qs, flange_speed: float = TRANSIT_FLANGE_SPEED) -> Iterator[JointDelta]:
         """Resample a planned joint polyline at continuous cap-time instead of per-segment ceil() splitting,
         eliminating half-speed steps while preserving the min-jerk start/arrival ramp (floor >= 1 step/seg)."""
@@ -591,7 +601,7 @@ class Expert:
             except ExpertFail:
                 qs = None
             if qs is not None:
-                if self.grip >= 0.85:
+                if self.grip >= 0.85 or not self._has_washer_goal():
                     yield from self._stream_retime(qs)
                 else:
                     yield from self._stream(qs)
@@ -781,7 +791,7 @@ class Expert:
 
     def _move_path(self, waypoints, R: np.ndarray, speed: float = 0.5, corner: float = 0.05) -> Iterator[JointDelta]:
         qs = self._plan_path(waypoints, R, speed, corner)
-        if self.grip >= 0.85:
+        if self.grip >= 0.85 or not self._has_washer_goal():
             yield from self._stream_retime(qs)
         else:
             yield from self._stream(qs)
