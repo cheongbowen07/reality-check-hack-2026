@@ -21,3 +21,13 @@ runs/
 checkpoints/
 *.pt
 *.ckpt
+
+pack/
+
+# Policy weights live on Hugging Face, never in git
+weights/
+weights_out/
+ckpt/
+*.safetensors
+*.bin
+training/logs/

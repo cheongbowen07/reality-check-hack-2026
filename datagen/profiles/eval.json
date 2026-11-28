@@ -1,0 +1,14 @@
+{
+  "profile": "eval",
+  "light": {"azimuth_deg": 60, "elevation_deg": [45, 85], "intensity": [0.7, 1.3], "kelvin": [4000, 7600],
+            "ambient": [0.8, 1.2]},
+  "table_tint": 0.10,
+  "fixture_shade": 0.10,
+  "part_shade": 0.07,
+  "camera_jitter": {"pos_m": 0.025, "rot_deg": 2.5},
+  "sky_rotation": true,
+  "rooms": ["workshop", "office", "industrial_bay", "real_cell"],
+  "fixture_pose": {"xy_m": 0.06, "yaw_deg": 22},
+  "clutter": {"max": 3, "touching": false},
+  "notes": "Our wider-than-public variation for generating sim demonstrations (judged reps may vary more than the public ranges). Mounted with rc_engine.tasks.variation.load_eval_profile('datagen') and reset option {'profile': 'eval'}."
+}
