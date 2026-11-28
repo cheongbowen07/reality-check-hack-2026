@@ -931,7 +931,7 @@ class Expert:
     def _place(self, name: str, p_part: np.ndarray, R_part: np.ndarray, above: float = 0.06,
                release_gap: float | None = None, retreat: float = 0.08,
                face_outward: bool = False, on_fixture: bool = True, clear_block: bool = False,
-               allow_flip: bool = True) -> Iterator[JointDelta]:
+               allow_flip: bool = True, settle: bool = True) -> Iterator[JointDelta]:
         """Move so the held part reaches (p_part, R_part), release, back off along the approach."""
         p_tcp, R_tcp = self.tcp()
         pp, Rp = self.pose(name)
@@ -1031,7 +1031,8 @@ class Expert:
             yield from self._move(p_t, R_t, speed=0.06, fine=True)
         else:
             yield from self._move(p_t, R_t, speed=0.08, fine=True)
-        yield from self._settle(max_steps=12)
+        if settle:
+            yield from self._settle(max_steps=12)
         gap = release_gap if release_gap is not None else 0.125
         yield from self._set_grip(cmd_for_gap(gap), steps=int(self._v(10, 6)))
         hook = getattr(self.env, "on_release", None)
@@ -1400,7 +1401,8 @@ class Expert:
             target -= 0.0005 * unit(radial)
         # The M24 pocket is close to the M30 bore; leave clearance for a seated bolt.
         release_gap = part.across_flats + 0.012 if part.part_id == "nut_m24" else None
-        yield from self._place(name, target, R_part, above=0.05, release_gap=release_gap)
+        yield from self._place(name, target, R_part, above=0.05, release_gap=release_gap,
+                               settle=part.part_id != "nut_m30")
 
     def _washer_to_hole(self, name, seat):
         part = self.part(name)
