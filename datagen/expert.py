@@ -285,6 +285,13 @@ class Expert:
         self._gen = self._recover()
 
     def _recover(self) -> Iterator[JointDelta]:
+        held = getattr(self, "_held", None)
+        if held is not None and self.grip < 0.5 and os.environ.get("RC_RECOVER_CLEAR", "1") == "1":
+            try:
+                yield from self._set_down_clear(*held)
+            except ExpertFail:
+                pass
+        self._held = None
         yield from self._set_grip(1.0, steps=10)
         p, R = self.tcp()
         try:
@@ -296,6 +303,29 @@ class Expert:
             yield from self._move_joints(self._home_equivalent(home))
         yield from self._hold(6)
         yield SYNC
+
+    def _set_down_clear(self, name: str, from_xy) -> Iterator[JointDelta]:
+        """A failure with a part in hand over (or next to) the fixture: opening there drops it on the fixture
+        top or behind it, where the side cameras misread it or cannot see it at all (perception agent's re-plan
+        dumps). Carry it back over the spot it was picked from (reachable, and in view) and set it down ~3 cm
+        above the table instead."""
+        p, R = self.tcp()
+        if self.env.fixture_pose.distance(p[:2]) > 0.03:
+            return
+        part = self.part(name)
+        pp, _ = self.pose(name)
+        above_part = float(p[2] - pp[2])  # TCP height above the held part's centre
+        if part.shape == "bolt":
+            radius = max(part.head_local_x + 0.5 * part.head_height, -part.tip_x)
+        elif part.shape == "nut":
+            radius = part.across_flats / math.sqrt(3.0)
+        else:
+            radius = 0.5 * part.outer_diameter
+        z_up = max(float(p[2]), 0.25)
+        yield from self._move(np.array([p[0], p[1], z_up]), R, speed=0.2)
+        yield from self._move(np.array([from_xy[0], from_xy[1], z_up]), R, speed=0.3)
+        z_set = max(radius + 0.03 + above_part, 0.06)
+        yield from self._move(np.array([from_xy[0], from_xy[1], z_set]), R, speed=0.15)
 
     def act(self, sync: bool = False) -> JointDelta | Sync | None:
         """Next action; None when finished. With sync=True, Sync markers are returned too."""
@@ -613,6 +643,7 @@ class Expert:
         hook = getattr(self.env, "on_grasp", None)
         if hook is not None:
             hook(name, width)  # a policy-side world attaches its pose estimate to the gripper
+        self._held = (name, np.array(centre[:2], float))
         self.carry = carry
         yield from self._move(p + UP * lift, R, speed=0.25 if quick else 0.15, fine=True)
         yield from self._hold(3)
@@ -713,6 +744,7 @@ class Expert:
         hook = getattr(self.env, "on_release", None)
         if hook is not None:
             hook(name, p_part, R_part)  # where the part should now be
+        self._held = None
         self.carry = 1.0
         # Back off along the approach when it is near vertical; with a tilted tool go straight up
         # instead (backing out along a tilted approach can carry the wrist out of the safety box).
