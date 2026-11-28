@@ -67,6 +67,16 @@ We get one submission per hour, so roughly 20 in total. Rules:
 6. What GPU or time limits apply to inference? Our policy has to keep up with 20 actions per second.
 7. Do we need a team-level Hugging Face org, or can a teammate's personal public repo hold the weights?
 
+## Pre-submit checklist (a failed run still costs the hour)
+
+- [ ] `manifest.json` at repo root, entry point matches the starter's example format
+- [ ] Code runs with only what's in runtime image `rc-policy-v13`, so no extra pip installs we haven't checked
+- [ ] All weights in our own public, ungated HF repo; revision noted
+- [ ] GitHub repo is public; submit a **commit hash or tag**, not a moving branch, so we know exactly what ran
+- [ ] Inference keeps up with 20 Hz and stays inside the 60 s `/act` budget per repetition
+- [ ] All four teammates approved and checked in
+- [ ] Logged: commit, HF revision, local score, time sent
+
 ## Things that would sink us
 
 - Weights that need internet access at load time. Test loading from `/weights` with networking off early on.

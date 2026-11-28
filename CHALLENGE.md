@@ -26,12 +26,29 @@ Finished runs at 100% precision: 60 s → 75, 30 s → 85, 15 s → 95, 7.5 s �
 
 What this means for us: **finishing at all is worth 70+, partial progress is under 15.** So reliability matters far more than speed. Each halving of the time only adds 10 × precision.
 
-## Submission rules
+The 8 is just the total weight. There are **6 tasks: 2 public and 4 hidden**, so 2 + 1.5 × 4 = 8. The score is a weighted average per task, and **the hidden tasks are 75% of it**. We can only practise on a quarter of what's scored.
 
+## Submission rules (from the Policy runs page, rules v7)
+
+Team name on the platform: **botanical mews**.
+
+**What we submit:**
+- A **public GitHub repo** plus a ref (branch, tag or commit). A branch is pinned to its current commit when we submit.
+- A **public, ungated Hugging Face model repo** that holds *all* weights, even unchanged pretrained ones, plus an optional revision. It's downloaded when the run starts, so keep it public and don't delete the pinned commit until results are final.
+- A **`manifest.json` at the repo root** that declares the entry point. Every team runs on one pinned runtime image, `rc-policy-v13`, so **a Dockerfile is ignored**. Any dependency must already be in that image or come with our code.
+
+**Run settings:**
+- 6 tasks (2 public), 4 repetitions each, 60 s per repetition.
+- **`/act` budget: 60 s per repetition.** That is the total time our policy may spend answering action requests in one repetition.
+- Largest model allowed: 107.4 GB.
+
+**Cooldown:** 60 minutes, shared by the team. It starts when a run is *accepted*, and **a failed run still uses it** unless the failure message says it wasn't charged. A broken manifest therefore costs an hour, so check everything before pressing submit. (The page also says "No submission cooldown" next to the button. The rules box says 60 min, so plan for 60.)
+
+**Also:**
 - 3–4 people per team, lead included. (The 27 Nov participant notice said *exactly* four, so check this with the organisers.)
-- 1 submission per team per hour. Scored on RTX PRO 6000s on Modal.
-- Weights go in **one public Hugging Face repo**. They're loaded from `/weights` with no internet access.
-- Every team member must be approved and checked in before we can submit.
+- Scored on RTX PRO 6000s on Modal.
+- Every team member must be approved and checked in. This is checked at the moment we submit.
+- Submissions close **29 Nov, 12:30**.
 
 ## Schedule (London)
 
