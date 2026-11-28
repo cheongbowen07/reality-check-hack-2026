@@ -1040,17 +1040,13 @@ class Expert:
         # Pressed lightly onto the face, unclamped wide enough that the outer pad lets go, then the inner
         # pad (inside the bore, pressing on the ring's inner edge) steps 4 mm in off that edge before a
         # short lift: otherwise the ring hangs on the inner pad, rises with it and falls off-centre.
-        z = seat.top_z + 0.5 * part.thickness - 0.001  # (-0.004 shoved the ring off-centre: Q ~1 -> 0.04-0.8)
-        target = np.array([seat.xy[0], seat.xy[1], z])
-        yield from self._place(name, target, R_part, above=0.05, release_gap=ww + 0.012, retreat=0.0)
-        p, R = self.tcp()
-        u = np.array([p[0] - target[0], p[1] - target[1], 0.0])  # washer centre -> clamp side
-        u = unit(u) if np.linalg.norm(u) > 1e-6 else np.zeros(3)
-        yield from self._move(p - 0.004 * u, R, speed=0.03, fine=True)
-        yield from self._move(p - 0.004 * u + UP * 0.015, R, speed=0.05, fine=True)
-        yield from self._set_grip(1.0, steps=6)
-        p, R = self.tcp()
-        yield from self._move(p + UP * 0.04, R, speed=0.15, fine=True)
+        # Released like f37aca4 (run #104): rest it 1 mm above the face, open to ring width + 6 mm, back off 4 cm.
+        # The press/unclamp/4 mm inner-pad step-off release (419cba4) can drag the ring 5.4-5.5 mm off centre
+        # (true poses, washer_over_bore m24/m30 seeds 6, 8, 9: over the 5 mm tolerance), and a re-plan
+        # tolerance >= 5 mm then reads the miss as seated and the episode runs to the step limit.
+        z = seat.top_z + 0.5 * part.thickness + 0.001
+        yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
+                               release_gap=ww + 0.006, retreat=0.04)
 
     def _bolt_head_grasp(self, name: str):
         """A lying bolt: straight-down grasp across its head, the pads' near edge just past the bearing
