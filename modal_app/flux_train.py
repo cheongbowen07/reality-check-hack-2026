@@ -84,7 +84,7 @@ def download_base() -> dict:
     return files
 
 
-def _merge(shards: list[Path], out: Path, run: str) -> None:
+def _merge(shards: list[Path], out: Path, run: str, weights: str = "") -> None:
     """Merge LeRobot v3 shards into one dataset at ``out`` (datagen/merge.py when present, else lerobot's
     aggregation), plus the shards' episodes_extra.jsonl side files in episode order."""
     import shutil
@@ -92,7 +92,8 @@ def _merge(shards: list[Path], out: Path, run: str) -> None:
     if len(shards) == 1:
         shutil.copytree(shards[0], out)
     elif Path("/opt/repo/datagen/merge.py").exists():
-        _run(["python", "-m", "datagen.merge", str(out), *map(str, shards)], cwd="/opt/repo")
+        extra = [a for w in weights.split(",") if w for a in ("--weights", w)]
+        _run(["python", "-m", "datagen.merge", str(out), *map(str, shards), *extra], cwd="/opt/repo")
     else:
         from lerobot.datasets.aggregate import aggregate_datasets
 
@@ -116,9 +117,10 @@ def _merge(shards: list[Path], out: Path, run: str) -> None:
 @app.function(image=index_image, cpu=8.0, memory=65536, timeout=4 * 3600, ephemeral_disk=512 * 1024,
               volumes={"/data": datasets, "/flux": flux})
 def build_index(run: str, val_episodes: int = 40, rebuild: bool = False, action_key: str = "action.target",
-                name: str = "", sources: str = "") -> dict:
+                name: str = "", sources: str = "", weights: str = "") -> dict:
     """Merge + index the shards of `sources` (comma-separated shard runs, default `run`) as dataset/index
-    `name` (default `run`); finished shards only, so a partial snapshot of a running datagen works."""
+    `name` (default `run`); finished shards only, so a partial snapshot of a running datagen works.
+    `weights` "real_v1=4,..." repeats a shard's episodes (datagen/merge.py --weights)."""
     import shutil
 
     shards = []
@@ -134,7 +136,7 @@ def build_index(run: str, val_episodes: int = 40, rebuild: bool = False, action_
         shutil.rmtree(local, ignore_errors=True)
         local.parent.mkdir(parents=True, exist_ok=True)
         t0 = time.time()
-        _merge(shards, local, run)
+        _merge(shards, local, run, weights)
         print(f"merged {len(shards)} shards in {time.time() - t0:.0f}s", flush=True)
         shutil.rmtree(dest, ignore_errors=True)
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -245,11 +247,11 @@ def export(run: str, step: int | None = None, profile: str = "ema_0p10", tag: st
 @app.local_entrypoint()
 def main(step: str, run: str = "v1", val_episodes: int = 40, rebuild: bool = False,
          config: str = "flux/ur12e_train.json", steps: int = 0, tag: str = "", ckpt_step: int = 0,
-         profile: str = "ema_0p10", name: str = "", sources: str = ""):
+         profile: str = "ema_0p10", name: str = "", sources: str = "", weights: str = ""):
     if step == "download":
         download_base.remote()
     elif step == "index":
-        build_index.remote(run, val_episodes, rebuild, "action.target", name, sources)
+        build_index.remote(run, val_episodes, rebuild, "action.target", name, sources, weights)
     elif step == "smoke":
         train.remote(run, config, steps or SMOKE_STEPS, tag or "smoke")
     elif step == "train":

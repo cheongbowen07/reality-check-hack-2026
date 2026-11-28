@@ -72,6 +72,29 @@ def dump_poses(run: str, name: str) -> dict:
     return res
 
 
+@app.function(image=image, cpu=8.0, memory=32768, timeout=3 * 3600, volumes={"/data": volume},
+              secrets=[modal.Secret.from_name("huggingface")])
+def prepare_real(name: str = "real_v1", washer_source: str = "annotations") -> dict:
+    """The real demonstrations, audited and re-encoded with our features (datagen/prepare_real.py), as
+    shard /data/shards/real/<name>."""
+    import shutil
+    import subprocess
+
+    dest = Path("/data/shards/real") / name
+    if (dest / "meta" / "info.json").exists():
+        return {"skipped": str(dest)}
+    local = Path("/tmp/real") / name
+    shutil.rmtree(local, ignore_errors=True)
+    local.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["python", "-m", "datagen.prepare_real", "--out", str(local), "--washer-source", washer_source,
+                    "--cache-dir", "/tmp/hf"], check=True, cwd="/opt/repo")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(local, dest)
+    volume.commit()
+    info = json.loads((dest / "meta" / "info.json").read_text())
+    return {k: info[k] for k in ("total_episodes", "total_frames")}
+
+
 @app.function(image=image, cpu=1.0, volumes={"/data": volume})
 def list_shards(run: str) -> list:
     root = Path("/data/shards") / run
@@ -111,7 +134,10 @@ def plan(kind: str) -> list[tuple]:
 
 
 @app.local_entrypoint()
-def main(plan_name: str = "smoke", run: str = "smoke1", poses: bool = False):
+def main(plan_name: str = "smoke", run: str = "smoke1", poses: bool = False, real: bool = False):
+    if real:  # modal run modal_app/mujoco_datagen.py --real
+        print(json.dumps(prepare_real.remote()), flush=True)
+        return
     if poses:  # dump Isaac re-render poses for every finished shard of `run`
         names = list_shards.remote(run)
         print(f"{len(names)} shards", flush=True)
