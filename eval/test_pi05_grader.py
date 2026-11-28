@@ -1,5 +1,8 @@
+from types import SimpleNamespace
+
 import pytest
 
+from eval import pi05_grader
 from eval.checkpoints import REQUIRED_FILES, checkpoint_path, checkpoint_run_id, latest_ungraded
 from eval.pi05_grader import summarize
 from eval.plan import ALL_TASKS, PUBLIC_TASKS, estimate, jobs
@@ -34,14 +37,16 @@ def test_estimate_weights_public_and_variant_means():
 def test_latency_is_weighted_by_calls():
     rows = [
         {"score": 100, "success": True, "act_calls": 1, "act_seconds": 0.5,
-         "end_reason": "success", "protective_stop": None},
+         "end_reason": "success", "protective_stop": None, "tcp_force_notice": True},
         {"score": 2, "success": False, "act_calls": 9, "act_seconds": 0.5,
-         "end_reason": "protective_stop", "protective_stop": {"limit": "speed:tcp", "value": 0.72, "step": 139}},
+         "end_reason": "protective_stop", "protective_stop": {"limit": "speed:tcp", "value": 0.72, "step": 139},
+         "tcp_force_notice": False},
     ]
     assert summarize(rows) == {
         "mean_score": 51, "success_rate": 0.5, "mean_act_ms": 100,
         "end_reason_counts": {"success": 1, "steps": 0, "act_budget": 0, "protective_stop": 1},
         "protective_stop_by_limit": {"speed:tcp": 1},
+        "tcp_force_notice_count": 1,
     }
 
 
@@ -71,3 +76,19 @@ def test_latest_ungraded_numeric_complete_checkpoints(tmp_path):
         (results / f"{checkpoint_run_id(expected)}.json").touch()
     assert latest_ungraded("job", train, results) is None
     assert latest_ungraded("missing", train, results) is None
+
+
+@pytest.mark.parametrize(("peaks", "expected_peak", "notice"), [
+    ({}, None, False), ({"tcp_force_n": 150.0}, 150.0, False), ({"tcp_force_n": 150.01}, 150.01, True),
+])
+def test_repetition_records_official_force_notice(monkeypatch, peaks, expected_peak, notice):
+    def run_episode(**kwargs):
+        assert kwargs["episode_options"] == {"profile": "public", "room": "real_cell"}
+        return SimpleNamespace(score=0, success=True, end_reason=None, failure_code=None, steps=1, safety_peaks=peaks)
+
+    monkeypatch.setattr(pi05_grader, "run_episode", run_episode)
+    spec = SimpleNamespace(policy_task_id=lambda: "bolt_to_tray", control_hz=20, episode_length=1200)
+    engine = SimpleNamespace(env=SimpleNamespace(spec=spec), manager=SimpleNamespace(last_payload=None))
+    row = pi05_grader.repetition(engine, pi05_grader.LocalPolicy(None), "bolt_to_tray", 0, 1, "public", "real_cell")
+    assert row["tcp_force_peak_n"] == expected_peak
+    assert row["tcp_force_notice"] is notice

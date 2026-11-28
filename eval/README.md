@@ -22,7 +22,7 @@ The stock model is untrained; the datagen branch's optional `noisy` plan also
 starts at 20000, so check that an evaluated fine-tune did not train on those
 seeds before treating results as held out.
 
-Each L40S worker downloads the pinned snapshot and runs its task's repetitions
+Each A10G or L40S worker downloads the pinned snapshot and runs its task's repetitions
 sequentially. The bundle's engine and judged runner run in-process with CPU
 MuJoCo rendering. An engine protective stop ends the repetition and discards
 the rest of the chunk. The JSON records the engine's exact stop limit, value
@@ -39,8 +39,16 @@ The validation runs the original planner in the shared judged repetition loop
 on the public profile at seed 0, then compares its outcome, steps and rounded
 score to `datagen/mujoco_record.py --action target` on the same engine. The full
 diagnostic results and the estimates are saved to the
-`rc-eval` Modal volume. The reported cost estimates measured worker time at
-Modal's posted L40S, requested CPU and memory rates (not image builds or queues).
+`rc-eval` Modal volume. The reported cost uses measured worker time and the
+assigned GPU, CPU and memory rates (not image builds or queues). The report
+separates worker startup/queue, model loading, and repetition wall time.
+
+The TCP-force column counts repetitions whose peak force exceeded 150 N,
+using the same engine measurement as official practice. The JSON records
+each repetition's peak in newtons. To reproduce official venue practice, use
+`--room real_cell`; it uses public variation with the venue room override.
+Without that flag these are notices on the graded scenes, not a real-cell
+measurement. The default scoring profiles are unchanged.
 
 To grade a training checkpoint without Hugging Face, pass `--ckpt` instead of
 `--model`. The GPU workers mount `rc-train` read-only and load that directory
@@ -49,6 +57,15 @@ path. For example:
 
 ```sh
 modal run eval/modal_eval_pi05.py --ckpt rc-train:/ckpt/runs/pi05-smoke3/checkpoints/000050/pretrained_model
+```
+
+To publish a fine-tuned checkpoint from Modal, pass its same path to
+`publish_checkpoint`. It creates `cheongbowen07/pi05-rc-ft1` privately if
+absent, and logs and saves the immutable Hugging Face commit SHA.
+
+```sh
+modal run eval/modal_eval_pi05.py::publish_checkpoint \
+  --ckpt rc-train:/ckpt/runs/your-training-job/checkpoints/001000/pretrained_model
 ```
 
 Use `--job` to grade the newest completed numeric checkpoint not yet graded

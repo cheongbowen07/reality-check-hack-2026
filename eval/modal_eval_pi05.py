@@ -23,9 +23,15 @@ TASK_PACK = os.environ.get("RC_EVAL_TASK_PACK")
 SCHEDULE_JOB = os.environ.get("RC_EVAL_SCHEDULE_JOB", "")
 MOUNT = Path("/results")
 TRAIN_PATH = "/ckpt"
-CPU, MEMORY_MIB = 4, 24576
-GPU = "L40S"
-WORKER_RATE = 0.000542 + CPU * 0.0000131 + (MEMORY_MIB / 1024) * 0.00000222
+CPU, MEMORY_MIB = 8, 24576
+GPUS = ["A10G", "L40S"]
+GPU_RATES = {"A10G": 0.000306, "L40S": 0.000542}
+CPU_MEMORY_RATE = CPU * 0.0000131 + (MEMORY_MIB / 1024) * 0.00000222
+HF_CHECKPOINT_REPO = "cheongbowen07/pi05-rc-ft1"
+GEMMA_NOTICE = """This repository contains a model derived from PaliGemma and Gemma, and the PaliGemma tokenizer.
+Gemma is provided under and subject to the Gemma Terms of Use found at https://ai.google.dev/gemma/terms
+Base checkpoint: https://huggingface.co/lerobot/pi05_base (license: gemma), fine-tuned on our own data.
+"""
 IGNORE = ["**/__pycache__", "**/*.pyc", "**/.venv"]
 
 base = (
@@ -63,15 +69,16 @@ train_volume = modal.Volume.from_name("rc-train").with_mount_options(read_only=T
 
 
 @app.function(image=with_sources(base.pip_install("lerobot[pi]==0.7.0")),
-              gpu=GPU, cpu=CPU, memory=MEMORY_MIB, timeout=3600, single_use_containers=True,
+              gpu=GPUS, cpu=CPU, memory=MEMORY_MIB, timeout=3600, single_use_containers=True,
               secrets=[modal.Secret.from_name("hf-token")], volumes={TRAIN_PATH: train_volume})
-def grade_task(task_id, seeds, model, revision, ckpt):
+def grade_task(task_id, seeds, model, revision, ckpt, room, submitted_at):
+    start = time.monotonic()
+    queue_startup_seconds = max(0, time.time() - submitted_at)
     # Triton's native extension must load before the software renderer's LLVM.
     import_module("triton")
 
     from eval.pi05_grader import grade
 
-    start = time.monotonic()
     if ckpt:
         from eval.checkpoints import checkpoint_path, ready_checkpoint
 
@@ -88,6 +95,7 @@ def grade_task(task_id, seeds, model, revision, ckpt):
         revision = snapshot.name
         print(f"{task_id}: downloaded {model}@{revision} in {time.monotonic() - start:.1f}s", flush=True)
     os.environ["RC_WEIGHTS_DIR"] = str(snapshot)
+    weight_setup_seconds = time.monotonic() - start
 
     def policy_factory():
         from policy.pi05_rc import Policy
@@ -96,8 +104,14 @@ def grade_task(task_id, seeds, model, revision, ckpt):
         policy.load()
         return policy
 
-    report = grade(task_id, seeds, policy_factory, pack="/opt/task-packs" if Path("/opt/task-packs").exists() else None)
-    return {**report, "revision": revision or None, "worker_seconds": time.monotonic() - start}
+    report = grade(task_id, seeds, policy_factory,
+                   pack="/opt/task-packs" if Path("/opt/task-packs").exists() else None, room=room)
+    from torch import cuda
+
+    device = cuda.get_device_name()
+    gpu = "A10G" if "A10" in device else "L40S"
+    return {**report, "revision": revision or None, "worker_seconds": time.monotonic() - start,
+            "queue_startup_seconds": queue_startup_seconds, "weight_setup_seconds": weight_setup_seconds, "gpu": gpu}
 
 
 @app.function(image=with_sources(base.pip_install("lerobot==0.4.4")), cpu=CPU, memory=8192, timeout=1200)
@@ -119,12 +133,14 @@ def save_result(run_id, report):
     return f"rc-eval:/{output.name}"
 
 
-def run_grade(model="", revision="", tasks="", reps=0, ckpt=""):
+def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room=""):
     from eval.checkpoints import TRAIN_PREFIX, checkpoint_path, checkpoint_run_id
     from eval.plan import estimate, jobs
 
     if bool(model) == bool(ckpt) or (ckpt and revision):
         raise ValueError("Supply exactly one of --model or --ckpt; --revision only applies to --model")
+    if room and room != "real_cell":
+        raise ValueError("--room only supports real_cell")
     plan = jobs(tasks, reps)
     start = time.monotonic()
     if model and not revision:
@@ -141,27 +157,30 @@ def run_grade(model="", revision="", tasks="", reps=0, ckpt=""):
         ckpt = f"{TRAIN_PREFIX}{checkpoint_path(ckpt)}"
     print(f"Running {ckpt or f'{model}@{revision}'}: {len(plan)} tasks, {sum(len(seeds) for _, seeds in plan)} repetitions",
           flush=True)
-    run_id = (checkpoint_run_id(ckpt) if ckpt and not tasks and not reps else
+    run_id = (checkpoint_run_id(ckpt) if ckpt and not tasks and not reps and not room else
               f"pi05-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}")
-    results = list(grade_task.starmap((task_id, seeds, model, revision, ckpt) for task_id, seeds in plan))
+    submitted_at = time.time()
+    results = list(grade_task.starmap((task_id, seeds, model, revision, ckpt, room, submitted_at)
+                                     for task_id, seeds in plan))
     revisions = {r["revision"] for r in results}
     if len(revisions) != 1:
         raise RuntimeError(f"workers used different HF revisions: {sorted(revisions)}")
     score = estimate(results)
     elapsed = time.monotonic() - start
     worker_seconds = sum(r["worker_seconds"] for r in results)
-    cost = worker_seconds * WORKER_RATE
+    cost = sum(r["worker_seconds"] * (GPU_RATES[r["gpu"]] + CPU_MEMORY_RATE) for r in results)
     report = {
         "model": model, "revision": revisions.pop(), "bundle_commit": PACK_COMMIT,
         "scorer": "engine-v2", "estimate": score,
         "wall_seconds": elapsed, "worker_seconds": worker_seconds, "approx_compute_cost_usd": cost,
-        "gpu": GPU, "cpu_cores": CPU, "memory_mib": MEMORY_MIB, "tasks": results,
+        "gpus": sorted({r["gpu"] for r in results}), "cpu_cores": CPU, "memory_mib": MEMORY_MIB, "tasks": results,
+        "room": room or None, "tcp_force_limit_n": 150, "tcp_force_scene_matches_real_cell": room == "real_cell",
     }
     if ckpt:
         report["ckpt"] = ckpt
     path = save_result.remote(run_id, report)
     print(f"\n{'Task':<40} {'Reps':>4} {'Mean score':>10} {'Success':>8} {'Act ms/call':>11} "
-          "End reasons (success/steps/act_budget/protective_stop); stop limits")
+          "TCP >150N  End reasons (success/steps/act_budget/protective_stop); stop limits")
     for row in results:
         latency = "—" if row["mean_act_ms"] is None else f"{row['mean_act_ms']:.1f}"
         counts = row["end_reason_counts"]
@@ -170,24 +189,54 @@ def run_grade(model="", revision="", tasks="", reps=0, ckpt=""):
                            if name not in ("success", "steps", "act_budget", "protective_stop") and count)
         stops = ", ".join(f"{limit}={count}" for limit, count in sorted(row["protective_stop_by_limit"].items()))
         print(f"{row['task']:<40} {len(row['episodes']):>4} {row['mean_score']:>10.2f} "
-              f"{row['success_rate']:>8.1%} {latency:>11} {endings}; {stops or '—'}"
+              f"{row['success_rate']:>8.1%} {latency:>11} {row['tcp_force_notice_count']:>9}  {endings}; {stops or '—'}"
               f"{f'; other: {extras}' if extras else ''}")
     print(f"Estimated score: {score:.2f}" if score is not None else "Estimated score: not available for a task subset")
     print(f"Wall: {elapsed:.1f}s; task compute: {worker_seconds:.1f}s; approximate Modal compute: ${cost:.2f}")
+    print("TCP-force notices use official real_cell resets." if room else
+          "TCP-force notices use the graded scenes; use --room real_cell to match official practice.")
+    print(f"Slowest task startup/queue: {max(r['queue_startup_seconds'] for r in results):.1f}s; "
+          f"slowest model load: {max(r['model_load_seconds'] for r in results):.1f}s")
     print(f"Results: {path}")
     return report
 
 
 @app.local_entrypoint()
-def main(model: str = "", revision: str = "", tasks: str = "", reps: int = 0, ckpt: str = "", job: str = ""):
+def main(model: str = "", revision: str = "", tasks: str = "", reps: int = 0, ckpt: str = "", job: str = "",
+         room: str = ""):
     if job:
-        if model or revision or tasks or reps or ckpt:
+        if model or revision or tasks or reps or ckpt or room:
             raise ValueError("--job runs the full grade and cannot be combined with other options")
         call_id = scan_latest.remote(job)
         if call_id:
             modal.FunctionCall.from_id(call_id).get()
         return
-    run_grade(model, revision, tasks, reps, ckpt)
+    run_grade(model, revision, tasks, reps, ckpt, room)
+
+
+@app.function(image=with_sources(base.pip_install("huggingface-hub==1.33.0")), timeout=3600,
+              volumes={TRAIN_PATH: train_volume}, secrets=[modal.Secret.from_name("hf-token")])
+def publish_checkpoint(ckpt: str):
+    from huggingface_hub import CommitOperationAdd, HfApi
+
+    from eval.checkpoints import TRAIN_PREFIX, checkpoint_path, ready_checkpoint
+
+    path = checkpoint_path(ckpt)
+    if not path.resolve().is_relative_to(Path(TRAIN_PATH).resolve()) or not ready_checkpoint(path):
+        raise ValueError(f"Checkpoint is missing or incomplete: {ckpt}")
+    api = HfApi(token=os.environ["HF_TOKEN"])
+    api.create_repo(HF_CHECKPOINT_REPO, repo_type="model", private=True, exist_ok=True)
+    files = sorted(f for pattern in ("config.json", "model.safetensors", "policy_*processor*", "tokenizer/*")
+                   for f in path.glob(pattern) if f.is_file())
+    operations = [CommitOperationAdd(path_in_repo=f.relative_to(path).as_posix(), path_or_fileobj=str(f))
+                  for f in files]
+    operations.append(CommitOperationAdd(path_in_repo="NOTICE", path_or_fileobj=GEMMA_NOTICE.encode()))
+    commit = api.create_commit(repo_id=HF_CHECKPOINT_REPO, repo_type="model", operations=operations,
+                               commit_message=f"Publish checkpoint step {path.parent.name}")
+    report = {"repo": HF_CHECKPOINT_REPO, "revision": commit.oid, "ckpt": f"{TRAIN_PREFIX}{path}"}
+    print(json.dumps(report), flush=True)
+    print(f"Results: {save_result.remote(f'publish-{commit.oid}', report)}", flush=True)
+    return report
 
 
 @app.function(image=with_sources(base), max_containers=1, timeout=7200)

@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import mean
 from tempfile import TemporaryDirectory
 
+from rc_engine.arm_limits import TCP_FORCE_LIMIT
 from rc_engine.episode import EngineError, EpisodeManager
 from rc_engine.score import SCORER
 from rc_engine.tasks import variation
@@ -102,16 +103,19 @@ def warmup(engine, policy, task_id):
             pass
 
 
-def repetition(engine, policy, task_id, seed, ordinal, profile):
+def repetition(engine, policy, task_id, seed, ordinal, profile, room=""):
     spec = engine.env.spec
     info = {"task_id": task_id, "wire_id": spec.policy_task_id(), "control_hz": spec.control_hz,
             "episode_length": spec.episode_length}
     start = time.monotonic()
     policy.latencies.clear()
+    options = {"profile": "eval" if profile == "eval" else "public"}
+    if room:
+        options["room"] = room
     result = run_episode(
         engine=engine, policy=policy, task=info, label=task_id, seed=seed, ordinal=ordinal,
         settings=EpisodeSettings(judged=True),
-        episode_options={"profile": "eval" if profile == "eval" else "public"},
+        episode_options=options,
     )
     with policy.lock:
         latencies = list(policy.latencies)
@@ -124,28 +128,32 @@ def repetition(engine, policy, task_id, seed, ordinal, profile):
         reason = "act_budget"
     else:
         reason = result.failure_code or "steps"
+    tcp_peak = result.safety_peaks.get("tcp_force_n")
     return {
         "seed": seed, "profile": profile, "score": result.score or 0.0, "success": result.success,
         "steps": result.steps, "act_calls": len(latencies), "act_seconds": sum(latencies) / 1000,
         "end_reason": reason, "protective_stop": stop,
+        "tcp_force_peak_n": tcp_peak, "tcp_force_notice": tcp_peak is not None and tcp_peak > TCP_FORCE_LIMIT,
         "failure_code": result.failure_code, "wall_seconds": time.monotonic() - start,
     }
 
 
-def grade(task_id, seeds, policy_factory, pack=None):
-    if pack:
+def grade(task_id, seeds, policy_factory, pack=None, room=""):
+    if pack and not room:
         variation.load_eval_profile(pack)
-    has_eval = variation.eval_profile() is not None
-    engine = LocalEngine(task_id, wide=not has_eval)
+    has_eval = not room and variation.eval_profile() is not None
+    engine = LocalEngine(task_id, wide=not has_eval and not room)
+    before_load = time.monotonic()
     policy = LocalPolicy(policy_factory())
+    model_load_seconds = time.monotonic() - before_load
     warmup(engine, policy, task_id)
     rows = []
     for i, seed in enumerate(seeds):
-        profile = ("public" if i else "eval") if has_eval else "wide"
-        row = repetition(engine, policy, task_id, seed, i + 1, profile)
+        profile = ("public" if not has_eval or i else "eval") if room or has_eval else "wide"
+        row = repetition(engine, policy, task_id, seed, i + 1, profile, room)
         print(json.dumps({"task": task_id, **row}), flush=True)
         rows.append(row)
-    return {"task": task_id, "episodes": rows, **summarize(rows)}
+    return {"task": task_id, "episodes": rows, "model_load_seconds": model_load_seconds, **summarize(rows)}
 
 
 def summarize(rows):
@@ -159,6 +167,7 @@ def summarize(rows):
         "mean_act_ms": 1000 * sum(r["act_seconds"] for r in rows) / calls if calls else None,
         "end_reason_counts": {**dict.fromkeys(END_REASONS, 0), **reasons},
         "protective_stop_by_limit": dict(stop_limits),
+        "tcp_force_notice_count": sum(r["tcp_force_notice"] for r in rows),
     }
 
 
