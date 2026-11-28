@@ -11,6 +11,7 @@ parser (`TableTask.from_json`), so every spawn region and goal passes the same c
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 
 from rc_engine.tasks import tabletop as tt
@@ -163,6 +164,12 @@ def _specs() -> list[dict]:
         "parts": [{"id": "bolt", "part": "bolt_m30x100", "spawn": _spawn(NEAR_T, pose={"lying": 7, "leaning": 3})},
                   {"id": "washer", "part": "washer_m33", "spawn": _spawn(FAR_T)}],
         "goals": [{"part": "washer", "seat": "bore_m30"}, {"part": "bolt", "seat": "bore_m30", "on": "washer"}]})
+    # The same two stacks with the M24 bolt: the M33 washer also fits its shank under the head.
+    for base in ("var_washer_on_bolt", "var_bolt_through_washer"):
+        m30 = next(s for s in specs if s["task_id"] == base)
+        m24 = json.loads(json.dumps(m30).replace("bolt_m30x100", "bolt_m24x70").replace("bore_m30", "bore_m24"))
+        m24["task_id"] = f"{base}_m24"
+        specs.append(m24)
     return specs
 
 

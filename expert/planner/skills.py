@@ -27,6 +27,7 @@ TRANSFER_CLEAR = 0.04  # part bottom above FIXTURE_TOP while carrying
 UNDER_HEAD_GRIP = 0.0165  # insertion grasp: pad centre this far down the shank from the bearing face
 INSERT_RELEASE_SITE_Z = 0.137  # pad centre height when a bolt is let go over its hole
 NUT_DROP = 0.003  # nut bottom above the pocket top at release
+THREAD_DEPTH = 0.012  # washer underside this far below a standing bolt's tip at release
 
 
 class Scene(Protocol):
@@ -182,15 +183,23 @@ def _insert_plan(scene: Scene, tr: Tracker, name: str, seat) -> tuple[np.ndarray
     return rot, site_release, align_dz, local
 
 
-def insert_bolt(scene: Scene, tr: Tracker, name: str, seat_id: str, *, fast: float, slow: float) -> Iterator[Command]:
-    """Turn the grasped bolt tip-down over its hole with the tool horizontal, lower, and let it drop in."""
+def insert_bolt(scene: Scene, tr: Tracker, name: str, seat_id: str, *, fast: float, slow: float,
+                over_part: bool = False) -> Iterator[Command]:
+    """Turn the grasped bolt tip-down over its hole with the tool horizontal, lower, and let it drop in.
+    With `over_part` (a washer already lies on the hole) the bolt is turned before it travels and carried a
+    full bolt length higher: turning on the way lets the tip dip and sweep the washer off the fixture."""
     seat = scene.seat(seat_id)
     fyaw = scene.fixture_yaw()
     approach = np.array([math.cos(fyaw), math.sin(fyaw), 0.0])
     rot, site_release, align_dz, local = _insert_plan(scene, tr, name, seat)
-    carry_z = _carry_height(tr, float(local["hang"]))
+    hang = float(local["hang"])
+    if over_part:
+        hang = max(hang, float(np.linalg.norm(local["tip"])))
+    carry_z = _carry_height(tr, hang)
     yield from move(tr, Pose(np.array([*tr.ref.pos[:2], carry_z]), tr.ref.rot), speed=fast, phase="raise")
     above = site_release + np.array([0.0, 0.0, max(0.06, align_dz + 0.03, carry_z - site_release[2])]) - 0.05 * approach
+    if over_part:
+        yield from move(tr, Pose(np.array([*tr.ref.pos[:2], above[2]]), rot), speed=fast, phase="turn", turn_speed=2.5)
     yield from move(tr, Pose(above, rot), speed=fast, phase="transfer", turn_speed=2.5)
     yield from hold(tr, 3, "transfer_settle")
     rot, site_release, align_dz, _ = _insert_plan(scene, tr, name, seat)  # re-measure after the turn
@@ -402,6 +411,41 @@ def stand_bolt_in_tray(scene: Scene, tr: Tracker, name: str, *, fast: float, slo
     yield from move_joints(tr, HOME_Q, phase="reorient", speed=1.0)
 
 
+def _centre_fix(scene: Scene, tr: Tracker, name: str, target_xy: np.ndarray, pose_at, *, slow: float,
+                tol: float = 0.001) -> Iterator[Command]:
+    """Shift the held part's centre onto `target_xy`; `pose_at(dxy)` gives the tool pose for a shift."""
+    shift = np.zeros(2)
+    for _ in range(3):
+        yield from hold(tr, 2, "centre_settle")
+        err = np.asarray(target_xy, dtype=float) - scene.part_points(name)["centre"][:2]
+        if float(np.linalg.norm(err)) < tol:
+            break
+        shift += err
+        yield from move(tr, pose_at(shift), speed=slow, phase="centre_fix", tol=0.001)
+
+
+def thread_washer_on_bolt(scene: Scene, tr: Tracker, name: str, base: str, *, fast: float,
+                          slow: float) -> Iterator[Command]:
+    """Lower a flat-held washer over the tip of a bolt standing on its head and let it slide down the
+    shank onto the head. The gripper never touches the bolt."""
+    tip = scene.part_points(base)["tip"]
+    local = _in_site(scene, name, tr)
+    hang = float(local["hang"])
+    yaw = yaw_of(tr.ref.rot)
+    site_xy = tip[:2] - (Pose.down(np.zeros(3), yaw).rot @ local["centre"])[:2]
+    carry_z = max(_carry_height(tr, hang), float(tip[2]) + 0.04 + hang)
+    over_z = float(tip[2]) + 0.012 + hang
+    release_z = float(tip[2]) - THREAD_DEPTH + hang
+    yield from move(tr, Pose(np.array([*tr.ref.pos[:2], carry_z]), tr.ref.rot), speed=fast, phase="raise")
+    yield from move(tr, Pose.down([*site_xy, carry_z], yaw), speed=fast, phase="transfer")
+    yield from move(tr, Pose.down([*site_xy, over_z], yaw), speed=slow, phase="lower", tol=0.002)
+    yield from _centre_fix(scene, tr, name, tip[:2], lambda d: Pose.down([*(site_xy + d), over_z], yaw), slow=slow,
+                           tol=0.0007)
+    yield from move(tr, Pose.down([*tr.ref.pos[:2], release_z], yaw), speed=0.08, phase="thread", tol=0.002)
+    yield from hold(tr, 8, "release", gripper=1.0)
+    yield from move(tr, Pose.down([*tr.ref.pos[:2], carry_z], yaw), speed=slow, phase="retreat")
+
+
 def _goal_tuple(goal) -> tuple[str, str, str, str]:
     if isinstance(goal, tuple):
         return (*goal, "", "")[:4]
@@ -431,13 +475,12 @@ def goal_script(scene: Scene, tr: Tracker, goals, *, fast: float = 0.9, slow: fl
         elif kind == "tray":
             yield from place_in_tray(scene, tr, name, fast=fast, slow=slow)
         elif kind == "hole_vertical" and shape == "bolt":
-            yield from insert_bolt(scene, tr, name, seat_id, fast=fast, slow=slow)
+            yield from insert_bolt(scene, tr, name, seat_id, fast=fast, slow=slow, over_part=bool(on))
         elif kind == "hole_vertical" and shape == "washer":
             seat = scene.seat(seat_id)
             yield from place_washer(scene, tr, name, np.asarray(seat.xy), seat.top_z, fast=fast, slow=slow)
         elif kind == "on" and shape == "washer":
-            under = scene.part_points(on)["under_head"]
-            yield from place_washer(scene, tr, name, under[:2], float(under[2]), fast=fast, slow=slow, guide_bolt=on)
+            yield from thread_washer_on_bolt(scene, tr, name, on, fast=fast, slow=slow)
         elif kind == "hex_pocket":
             yield from seat_nut(scene, tr, name, seat_id, fast=fast, slow=slow)
         else:
