@@ -5,6 +5,7 @@ import os
 import sys
 import time
 from datetime import datetime, timezone
+from importlib import import_module
 from pathlib import Path
 from uuid import uuid4
 
@@ -58,6 +59,8 @@ volume = modal.Volume.from_name("rc-eval", create_if_missing=True)
               gpu=GPU, cpu=CPU, memory=MEMORY_MIB, timeout=3600, single_use_containers=True,
               secrets=[modal.Secret.from_name("hf-token")])
 def grade_task(task_id, seeds, model, revision):
+    # Triton's native extension must load before the software renderer's LLVM.
+    import_module("triton")
     from huggingface_hub import snapshot_download
 
     from eval.pi05_grader import grade
