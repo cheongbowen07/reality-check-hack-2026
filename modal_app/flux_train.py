@@ -113,7 +113,7 @@ def _merge(shards: list[Path], out: Path, run: str) -> None:
         extra_out.write_text("".join(line + "\n" for line in lines))
 
 
-@app.function(image=index_image, cpu=8.0, memory=65536, timeout=4 * 3600, ephemeral_disk=200 * 1024,
+@app.function(image=index_image, cpu=8.0, memory=65536, timeout=4 * 3600, ephemeral_disk=512 * 1024,
               volumes={"/data": datasets, "/flux": flux})
 def build_index(run: str, val_episodes: int = 40, rebuild: bool = False, action_key: str = "action.target") -> dict:
     import shutil
