@@ -376,6 +376,16 @@ class Expert:
                 yield self._cmd(prev + (q - prev) * k / sub)
             prev, f_prev = q, f
 
+    def _retime_transit(self, qs: list[np.ndarray]) -> list[np.ndarray]:
+        path = np.asarray([self.q, *qs])
+        flange = np.asarray([self.ik.flange(q) for q in path])
+        joint_steps = np.max(np.abs(np.diff(path, axis=0)), axis=1) / STEP_LIMIT
+        flange_steps = np.linalg.norm(np.diff(flange, axis=0), axis=1) / (0.46 * DT)
+        weights = np.maximum(1.0, np.maximum(joint_steps, flange_steps))
+        times = np.r_[0.0, np.cumsum(weights)]
+        ticks = np.linspace(0.0, times[-1], 1 + math.ceil(times[-1]))[1:]
+        return list(np.column_stack([np.interp(ticks, times, q) for q in path.T]))
+
     def _home_equivalent(self, home) -> np.ndarray:
         """HOME, with wrist 3 at whichever full turn of its HOME angle is nearest the current one (a full
         turn looks identical, wrist camera included) instead of unwinding it all the way."""
@@ -408,7 +418,8 @@ class Expert:
     def _v(self, slow: float, fast: float) -> float:
         return fast if self.fast else slow
 
-    def _transit(self, pos: np.ndarray, R: np.ndarray, z: float = TRANSIT_Z) -> Iterator[JointDelta]:
+    def _transit(self, pos: np.ndarray, R: np.ndarray, z: float = TRANSIT_Z, *,
+                 retime: bool = False) -> Iterator[JointDelta]:
         """Up to transit height, across, down to `pos`."""
         p0, R0 = self.tcp()
         z_from = max(z, p0[2])  # start no lower than transit height
@@ -423,7 +434,12 @@ class Expert:
             except ExpertFail:
                 qs = None
             if qs is not None:
-                yield from self._stream(qs)
+                seats = self.env.seats
+                goals = self.env.task.goals
+                retimed = retime and len(goals) == 2 and all(g.seat in seats for g in goals) and {
+                    (self.part(g.part).shape, seats[g.seat].kind) for g in goals
+                } == {("bolt", "hole_vertical"), ("nut", "hex_pocket")}
+                yield from self._stream(self._retime_transit(qs) if retimed else qs)
                 return
         if p0[2] < z - 0.01:
             yield from self._move(np.array([p0[0], p0[1], z]), R0, speed=self._v(0.25, 0.45))
@@ -561,10 +577,10 @@ class Expert:
         pre = p - R[:, 2] * approach
         self.grip = max(self.grip, cmd_for_gap(gap))
         if self.vary:  # arrive a little off, then correct at height before the straight descent
-            yield from self._transit(pre + self._hover_noise(), R)
+            yield from self._transit(pre + self._hover_noise(), R, retime=True)
             yield from self._move(pre, R, speed=0.10, fine=True)
         else:
-            yield from self._transit(pre, R)
+            yield from self._transit(pre, R, retime=True)
         refine = getattr(self.env, "refine_part", None)
         opening = getattr(self.env, "grip_opening", None)  # measured opening (policy-side world only)
         # Heavier parts (M24/M30 bolts, M24+ nuts) are not knocked by a quicker descent/close/lift; the 9 g
