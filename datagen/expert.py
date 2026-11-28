@@ -638,23 +638,38 @@ class Expert:
         o_in = R_site.T @ (pp - p_site)
         R_t = R_part @ R_in.T
         if face_outward:
-            # The part is symmetric about the vertical, so the whole pose may spin about it. Try
-            # headings for the tool, pointing back toward the robot first (the wrist then stays
-            # well out, away from the elbow limit), and keep the first one IK can reach.
-            # (Choosing the heading by least wrist-3 turn saved steps but cost finishes: tried 28 Nov.)
+            # The part is symmetric about the vertical, so the whole pose may spin about it. Headings for the
+            # tool within +-90 deg of pointing back toward the robot (the wrist stays well out, away from the
+            # elbow limit): of the reachable ones, the least wrist-3 turn from here (a ~pi turn alone costs
+            # ~70 steps). Wider (+-180) was tried on 28 Nov and cost finishes. If none of those reaches, the
+            # remaining headings in the old order.
             a = R_t[:, 2]
             if math.hypot(a[0], a[1]) > 0.1:
                 base = wrap(yaw_of(p_part) + math.pi - yaw_of(a))
-                for off in (0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180):
-                    R_try = rot_axis(UP, base + math.radians(off)) @ R_part
-                    Rt_try = R_try @ R_in.T
-                    pt_try = p_part - Rt_try @ o_in
-                    if all(self._reachable(x, Rt_try) for x in (
-                            pt_try, pt_try + UP * above, np.array([pt_try[0], pt_try[1], TRANSIT_Z]))):
-                        R_part, R_t = R_try, Rt_try
+                least = os.environ.get("RC_J6_PLACE", "1") == "1"
+                chosen = None
+                for group in ((0, 30, -30, 60, -60, 90, -90), (120, -120, 150, -150, 180)):
+                    best = None
+                    for off in group:
+                        R_try = rot_axis(UP, base + math.radians(off)) @ R_part
+                        Rt_try = R_try @ R_in.T
+                        pt_try = p_part - Rt_try @ o_in
+                        if not all(self._reachable(x, Rt_try) for x in (
+                                pt_try, pt_try + UP * above, np.array([pt_try[0], pt_try[1], TRANSIT_Z]))):
+                            continue
+                        if not least:
+                            best = (0.0, R_try, Rt_try)
+                            break
+                        q, ok = self.ik.solve(self.q, pt_try + UP * above, Rt_try, iters=200)
+                        cost = (abs(float(q[5]) - float(self.q[5])) if ok else 9.0) + 0.002 * abs(off)
+                        if best is None or cost < best[0]:
+                            best = (cost, R_try, Rt_try)
+                    if best is not None:
+                        chosen = best
                         break
-                else:
+                if chosen is None:
                     raise ExpertFail("no reachable heading for the placement")
+                R_part, R_t = chosen[1], chosen[2]
         p_t = p_part - R_t @ o_in
         if not face_outward and allow_flip:
             ok, room = self._wrist_ok(p_t, R_t)
@@ -733,7 +748,10 @@ class Expert:
             ok2, _ = self._wrist_ok(p - cand[:, 2] * approach, cand)
             if ok1 and ok2:
                 q, _ = self.ik.solve(self.q, p, cand, iters=200)
-                feasible.append((cand, abs(float(q[5]) - HOME_Q6)))
+                # wrist 3 nearest where it is now (a ~pi turn alone costs ~70 steps); both candidates already
+                # keep the 0.6 rad margin from its +-2pi limit (_wrist_ok), so this does not wind it up
+                ref = float(self.q[5]) if os.environ.get("RC_J6_PICK", "1") == "1" else HOME_Q6
+                feasible.append((cand, abs(float(q[5]) - ref)))
             if room > best_room:
                 best, best_room = cand, room
         if feasible:
