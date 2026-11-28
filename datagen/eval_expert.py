@@ -57,6 +57,7 @@ def main() -> None:
     ap.add_argument("--room", default=None)
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--no-vary", action="store_true")
+    ap.add_argument("--slow", action="store_true", help="the old fast=False motion profile (the policy runs fast=True)")
     args = ap.parse_args()
     catalog = {}
     try:
@@ -67,7 +68,7 @@ def main() -> None:
     for task_id in args.tasks.split(","):
         env = TabletopEnv(catalog.get(task_id, task_id))
         env.render = False
-        expert = Expert(env, rng=np.random.default_rng(0), vary=not args.no_vary)
+        expert = Expert(env, rng=np.random.default_rng(0), vary=not args.no_vary, fast=not args.slow)
         t0 = time.time()
         results = [run(env, expert, s, options={"profile": "public", **({"room": args.room} if args.room else {})})
                    for s in parse_seeds(args.seeds)]
