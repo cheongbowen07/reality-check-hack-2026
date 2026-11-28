@@ -94,14 +94,14 @@ class Recorder:
             self.step0 = snap
         return scene
 
-    def estimate_part(self, images, proprio, part_id, prior):
+    def estimate_part(self, images, proprio, part_id, prior, **kw):
         self.calls["estimate_part"] += 1
-        return self.est.estimate_part(dict(images.items()), proprio, part_id, prior)
+        return self.est.estimate_part(dict(images.items()), proprio, part_id, prior, **kw)
 
-    def refine_part(self, images, proprio, part_id, prior_position, prior_rotation=None):
+    def refine_part(self, images, proprio, part_id, prior_position, prior_rotation=None, **kw):
         self.calls["refine_part"] += 1
         imgs = dict(images.items())
-        r = self.est.refine_part(imgs, proprio, part_id, prior_position, prior_rotation)
+        r = self.est.refine_part(imgs, proprio, part_id, prior_position, prior_rotation, **kw)
         env = self.env
         names = [n for n in [tp.name for tp in env.task.parts] + list(env.active_clutter)
                  if env._parts[n].part.part_id == part_id]
@@ -125,9 +125,9 @@ class Recorder:
             self.notes.append(f"refine_part({part_id}): prior off {prior_err:.1f}mm -> {err:.1f}mm")
         return r
 
-    def refine_fixture(self, images, proprio, prior_fixture):
+    def refine_fixture(self, images, proprio, prior_fixture, **kw):
         self.calls["refine_fixture"] += 1
-        r = self.est.refine_fixture(dict(images.items()), proprio, prior_fixture)
+        r = self.est.refine_fixture(dict(images.items()), proprio, prior_fixture, **kw)
         if r is None:
             self.calls["refine_fixture_none"] += 1
         fp = self.env.fixture_pose
