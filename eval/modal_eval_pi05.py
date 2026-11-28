@@ -28,9 +28,14 @@ GPUS = ["A10G", "L40S"]
 GPU_RATES = {"A10G": 0.000306, "L40S": 0.000542}
 CPU_MEMORY_RATE = CPU * 0.0000131 + (MEMORY_MIB / 1024) * 0.00000222
 HF_CHECKPOINT_REPO = "cheongbowen07/pi05-rc-ft1"
-GEMMA_NOTICE = """This repository contains a model derived from PaliGemma and Gemma, and the PaliGemma tokenizer.
-Gemma is provided under and subject to the Gemma Terms of Use found at https://ai.google.dev/gemma/terms
-Base checkpoint: https://huggingface.co/lerobot/pi05_base (license: gemma), fine-tuned on our own data.
+GEMMA_NOTICE = """NOTICE
+
+This checkpoint modifies the pi0.5 weights from https://huggingface.co/lerobot/pi05_base
+(Physical Intelligence, ported to LeRobot by Hugging Face) by fine-tuning.
+It redistributes the PaliGemma tokenizer from https://huggingface.co/google/paligemma-3b-pt-224.
+
+Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms
+Use is also subject to the Gemma Prohibited Use Policy at ai.google.dev/gemma/prohibited_use_policy.
 """
 IGNORE = ["**/__pycache__", "**/*.pyc", "**/.venv"]
 
@@ -71,7 +76,7 @@ train_volume = modal.Volume.from_name("rc-train").with_mount_options(read_only=T
 @app.function(image=with_sources(base.pip_install("lerobot[pi]==0.7.0")),
               gpu=GPUS, cpu=CPU, memory=MEMORY_MIB, timeout=3600, single_use_containers=True,
               secrets=[modal.Secret.from_name("hf-token")], volumes={TRAIN_PATH: train_volume})
-def grade_task(task_id, seeds, model, revision, ckpt, room, guard, submitted_at):
+def grade_task(task_id, seeds, offset, model, revision, ckpt, room, guard, submitted_at):
     start = time.monotonic()
     queue_startup_seconds = max(0, time.time() - submitted_at)
     # Triton's native extension must load before the software renderer's LLVM.
@@ -105,7 +110,7 @@ def grade_task(task_id, seeds, model, revision, ckpt, room, guard, submitted_at)
         return policy
 
     report = grade(task_id, seeds, policy_factory,
-                   pack="/opt/task-packs" if Path("/opt/task-packs").exists() else None, room=room)
+                   pack="/opt/task-packs" if Path("/opt/task-packs").exists() else None, room=room, offset=offset)
     from torch import cuda
 
     device = cuda.get_device_name()
@@ -141,9 +146,9 @@ def save_result(run_id, report):
     return f"rc-eval:/{output.name}"
 
 
-def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room="", guard=False):
+def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room="", guard=False, sequential=False):
     from eval.checkpoints import TRAIN_PREFIX, checkpoint_path, checkpoint_run_id
-    from eval.plan import estimate, jobs
+    from eval.plan import PUBLIC_TASKS, estimate, group_task_results, jobs, worker_jobs
 
     if bool(model) == bool(ckpt) or (ckpt and revision):
         raise ValueError("Supply exactly one of --model or --ckpt; --revision only applies to --model")
@@ -164,25 +169,32 @@ def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room="", guard=F
     if ckpt:
         ckpt = f"{TRAIN_PREFIX}{checkpoint_path(ckpt)}"
     guard = guard or bool(ckpt)
+    parallel = bool(ckpt) and not sequential
+    workers_plan = list(worker_jobs(plan, parallel))
     print(f"Running {ckpt or f'{model}@{revision}'}: {len(plan)} tasks, "
-          f"{sum(len(seeds) for _, seeds in plan)} repetitions ({'guarded' if guard else 'unguarded'})", flush=True)
+          f"{sum(len(seeds) for _, seeds in plan)} repetitions, {len(workers_plan)} workers "
+          f"({'guarded' if guard else 'unguarded'})", flush=True)
     run_id = (checkpoint_run_id(ckpt) if ckpt and not tasks and not reps and not room else
               f"pi05-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}")
     submitted_at = time.time()
-    results = list(grade_task.starmap((task_id, seeds, model, revision, ckpt, room, guard, submitted_at)
-                                     for task_id, seeds in plan))
-    revisions = {r["revision"] for r in results}
+    workers = list(grade_task.starmap((task_id, seeds, offset, model, revision, ckpt, room, guard, submitted_at)
+                                     for task_id, seeds, offset in workers_plan))
+    revisions = {r["revision"] for r in workers}
     if len(revisions) != 1:
         raise RuntimeError(f"workers used different HF revisions: {sorted(revisions)}")
+    results = group_task_results(workers)
     score = estimate(results)
+    means = {r["task"]: r["mean_score"] for r in results}
+    public_mean = sum(means[t] for t in PUBLIC_TASKS) / len(PUBLIC_TASKS) if set(PUBLIC_TASKS) <= means.keys() else None
     elapsed = time.monotonic() - start
-    worker_seconds = sum(r["worker_seconds"] for r in results)
-    cost = sum(r["worker_seconds"] * (GPU_RATES[r["gpu"]] + CPU_MEMORY_RATE) for r in results)
+    worker_seconds = sum(r["worker_seconds"] for r in workers)
+    cost = sum(r["worker_seconds"] * (GPU_RATES[r["gpu"]] + CPU_MEMORY_RATE) for r in workers)
     report = {
         "model": model, "revision": revisions.pop(), "bundle_commit": PACK_COMMIT,
-        "scorer": "engine-v2", "estimate": score, "guarded": guard,
+        "scorer": "engine-v2", "estimate": score, "public_mean": public_mean, "guarded": guard,
+        "worker_mode": "per_repetition" if parallel else "per_task",
         "wall_seconds": elapsed, "worker_seconds": worker_seconds, "approx_compute_cost_usd": cost,
-        "gpus": sorted({r["gpu"] for r in results}), "cpu_cores": CPU, "memory_mib": MEMORY_MIB, "tasks": results,
+        "gpus": sorted({r["gpu"] for r in workers}), "cpu_cores": CPU, "memory_mib": MEMORY_MIB, "tasks": results,
         "room": room or None, "tcp_force_limit_n": 150, "tcp_force_scene_matches_real_cell": room == "real_cell",
     }
     if ckpt:
@@ -201,26 +213,28 @@ def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room="", guard=F
               f"{row['success_rate']:>8.1%} {latency:>11} {row['tcp_force_notice_count']:>9}  {endings}; {stops or '—'}"
               f"{f'; other: {extras}' if extras else ''}")
     print(f"Estimated score: {score:.2f}" if score is not None else "Estimated score: not available for a task subset")
+    if public_mean is not None:
+        print(f"Public mean: {public_mean:.2f}")
     print(f"Wall: {elapsed:.1f}s; task compute: {worker_seconds:.1f}s; approximate Modal compute: ${cost:.2f}")
     print("TCP-force notices use official real_cell resets." if room else
           "TCP-force notices use the graded scenes; use --room real_cell to match official practice.")
-    print(f"Slowest task startup/queue: {max(r['queue_startup_seconds'] for r in results):.1f}s; "
-          f"slowest model load: {max(r['model_load_seconds'] for r in results):.1f}s")
+    print(f"Slowest worker startup/queue: {max(r['queue_startup_seconds'] for r in workers):.1f}s; "
+          f"slowest model load: {max(r['model_load_seconds'] for r in workers):.1f}s")
     print(f"Results: {path}")
     return report
 
 
 @app.local_entrypoint()
 def main(model: str = "", revision: str = "", tasks: str = "", reps: int = 0, ckpt: str = "", job: str = "",
-         room: str = "", guard: bool = False):
+         room: str = "", guard: bool = False, sequential: bool = False):
     if job:
-        if model or revision or tasks or reps or ckpt or room or guard:
+        if model or revision or tasks or reps or ckpt or room or guard or sequential:
             raise ValueError("--job runs the full grade and cannot be combined with other options")
         call_id = scan_latest.remote(job)
         if call_id:
             modal.FunctionCall.from_id(call_id).get()
         return
-    run_grade(model, revision, tasks, reps, ckpt, room, guard)
+    run_grade(model, revision, tasks, reps, ckpt, room, guard, sequential)
 
 
 @app.function(image=with_sources(base.pip_install("huggingface-hub==1.33.0")), timeout=3600,
@@ -235,8 +249,8 @@ def publish_checkpoint(ckpt: str):
         raise ValueError(f"Checkpoint is missing or incomplete: {ckpt}")
     api = HfApi(token=os.environ["HF_TOKEN"])
     api.create_repo(HF_CHECKPOINT_REPO, repo_type="model", private=True, exist_ok=True)
-    files = sorted(f for pattern in ("config.json", "model.safetensors", "policy_*processor*", "tokenizer/*")
-                   for f in path.glob(pattern) if f.is_file())
+    files = sorted(f for pattern in ("config.json", "model.safetensors", "policy_*processor*", "tokenizer/**/*")
+                   for f in path.glob(pattern) if f.is_file() and ".cache" not in f.relative_to(path).parts)
     operations = [CommitOperationAdd(path_in_repo=f.relative_to(path).as_posix(), path_or_fileobj=str(f))
                   for f in files]
     operations.append(CommitOperationAdd(path_in_repo="NOTICE", path_or_fileobj=GEMMA_NOTICE.encode()))

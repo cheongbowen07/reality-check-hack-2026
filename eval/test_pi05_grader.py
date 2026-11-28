@@ -5,7 +5,7 @@ import pytest
 from eval import pi05_grader
 from eval.checkpoints import REQUIRED_FILES, checkpoint_path, checkpoint_run_id, latest_ungraded
 from eval.pi05_grader import summarize
-from eval.plan import ALL_TASKS, PUBLIC_TASKS, estimate, jobs
+from eval.plan import ALL_TASKS, PUBLIC_TASKS, estimate, group_task_results, jobs, worker_jobs
 from expert.planner.variants import VARIANTS, task
 
 
@@ -25,6 +25,38 @@ def test_cli_overrides():
     ]
     with pytest.raises(ValueError):
         jobs("no-such-task")
+
+
+def test_checkpoint_rep_fanout_preserves_task_and_episode_order():
+    plan = jobs(",".join((*PUBLIC_TASKS, "var_bolt_m16_hole")))
+    parallel = list(worker_jobs(plan, parallel=True))
+    assert len(parallel) == 10
+    assert parallel[:4] == [(PUBLIC_TASKS[0], [20000 + i], i) for i in range(4)]
+    assert parallel[-2:] == [("var_bolt_m16_hole", [20000 + i], i) for i in range(2)]
+    assert list(worker_jobs(plan, parallel=False)) == [(task_id, seeds, 0) for task_id, seeds in plan]
+
+
+def test_worker_groups_recompute_episode_weighted_summaries():
+    metadata = dict(revision=None, worker_seconds=1, queue_startup_seconds=2, weight_setup_seconds=3,
+                    model_load_seconds=4)
+    episodes = [
+        dict(seed=20000, score=100, success=True, act_calls=1, act_seconds=0.1,
+             end_reason="success", protective_stop=None, tcp_force_notice=True),
+        dict(seed=20001, score=0, success=False, act_calls=9, act_seconds=1.8,
+             end_reason="protective_stop", protective_stop={"limit": "speed:tcp"}, tcp_force_notice=False),
+    ]
+    [task_summary] = group_task_results([
+        dict(task=PUBLIC_TASKS[0], episodes=[row], gpu=gpu, **metadata)
+        for row, gpu in zip(episodes, ("A10G", "L40S"))
+    ])
+    assert task_summary["episodes"] == episodes
+    assert task_summary["mean_score"] == 50
+    assert task_summary["mean_act_ms"] == pytest.approx(190)
+    assert task_summary["success_rate"] == 0.5
+    assert task_summary["end_reason_counts"] == {"success": 1, "steps": 0, "act_budget": 0, "protective_stop": 1}
+    assert task_summary["protective_stop_by_limit"] == {"speed:tcp": 1}
+    assert task_summary["tcp_force_notice_count"] == 1
+    assert [worker["gpu"] for worker in task_summary["workers"]] == ["A10G", "L40S"]
 
 
 def test_estimate_weights_public_and_variant_means():

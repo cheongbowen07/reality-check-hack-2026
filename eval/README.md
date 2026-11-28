@@ -22,8 +22,8 @@ The stock model is untrained; the datagen branch's optional `noisy` plan also
 starts at 20000, so check that an evaluated fine-tune did not train on those
 seeds before treating results as held out.
 
-Each A10G or L40S worker downloads the pinned snapshot and runs its task's repetitions
-sequentially. The bundle's engine and judged runner run in-process with CPU
+Each A10G or L40S Hugging Face worker downloads the pinned snapshot and runs
+its task's repetitions sequentially. The bundle's engine and judged runner run in-process with CPU
 MuJoCo rendering. An engine protective stop ends the repetition and discards
 the rest of the chunk. The JSON records the engine's exact stop limit, value
 and step; both the JSON and table break down end reasons and stop limits. The
@@ -60,6 +60,12 @@ The results record the checkpoint path and whether the guard was used. For examp
 ```sh
 modal run eval/modal_eval_pi05.py --ckpt rc-train:/ckpt/runs/pi05-smoke3/checkpoints/000050/pretrained_model
 ```
+
+Checkpoint grades run one worker per repetition, subject to GPU availability.
+Pass `--sequential` to use one worker per task instead. To prioritize the
+eight public repetitions, pass `--tasks bolt_to_tray,bolt_and_nut_to_fixture`
+without changing the repetition counts. This prints the public mean, not
+the full estimator score.
 
 To publish a fine-tuned checkpoint from Modal, pass its same path to
 `publish_checkpoint`. It creates `cheongbowen07/pi05-rc-ft1` privately if

@@ -3,9 +3,7 @@
 import json
 import threading
 import time
-from collections import Counter
 from pathlib import Path
-from statistics import mean
 from tempfile import TemporaryDirectory
 
 from rc_engine.arm_limits import TCP_FORCE_LIMIT
@@ -26,7 +24,7 @@ from expert.planner.rc_scene import RcScene
 from expert.planner.skills import goal_script
 from expert.planner.variants import task
 
-END_REASONS = ("success", "steps", "act_budget", PROTECTIVE_STOP)
+from eval.plan import summarize
 
 
 class LocalEngine:
@@ -136,7 +134,7 @@ def repetition(engine, policy, task_id, seed, ordinal, profile, room=""):
     }
 
 
-def grade(task_id, seeds, policy_factory, pack=None, room=""):
+def grade(task_id, seeds, policy_factory, pack=None, room="", offset=0):
     if pack and not room:
         variation.load_eval_profile(pack)
     has_eval = not room and variation.eval_profile() is not None
@@ -146,27 +144,12 @@ def grade(task_id, seeds, policy_factory, pack=None, room=""):
     model_load_seconds = time.monotonic() - before_load
     warmup(engine, policy, task_id)
     rows = []
-    for i, seed in enumerate(seeds):
+    for i, seed in enumerate(seeds, start=offset):
         profile = ("public" if not has_eval or i else "eval") if room or has_eval else "wide"
         row = repetition(engine, policy, task_id, seed, i + 1, profile, room)
         print(json.dumps({"task": task_id, **row}), flush=True)
         rows.append(row)
     return {"task": task_id, "episodes": rows, "model_load_seconds": model_load_seconds, **summarize(rows)}
-
-
-def summarize(rows):
-    calls = sum(r["act_calls"] for r in rows)
-    reasons = Counter(row["end_reason"] for row in rows)
-    stop_limits = Counter(row["protective_stop"]["limit"] for row in rows
-                          if row["end_reason"] == PROTECTIVE_STOP)
-    return {
-        "mean_score": mean(r["score"] for r in rows),
-        "success_rate": mean(r["success"] for r in rows),
-        "mean_act_ms": 1000 * sum(r["act_seconds"] for r in rows) / calls if calls else None,
-        "end_reason_counts": {**dict.fromkeys(END_REASONS, 0), **reasons},
-        "protective_stop_by_limit": dict(stop_limits),
-        "tcp_force_notice_count": sum(r["tcp_force_notice"] for r in rows),
-    }
 
 
 def validate_expert(task_id, compare_recorder=False):
