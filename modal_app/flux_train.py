@@ -115,12 +115,19 @@ def _merge(shards: list[Path], out: Path, run: str) -> None:
 
 @app.function(image=index_image, cpu=8.0, memory=65536, timeout=4 * 3600, ephemeral_disk=512 * 1024,
               volumes={"/data": datasets, "/flux": flux})
-def build_index(run: str, val_episodes: int = 40, rebuild: bool = False, action_key: str = "action.target") -> dict:
+def build_index(run: str, val_episodes: int = 40, rebuild: bool = False, action_key: str = "action.target",
+                name: str = "", sources: str = "") -> dict:
+    """Merge + index the shards of `sources` (comma-separated shard runs, default `run`) as dataset/index
+    `name` (default `run`); finished shards only, so a partial snapshot of a running datagen works."""
     import shutil
 
-    shards = sorted(p for p in Path(f"/data/shards/{run}").iterdir() if (p / "meta" / "info.json").exists())
+    shards = []
+    for src in (sources or run).split(","):
+        root = Path(f"/data/shards/{src}")
+        shards += sorted(p for p in root.iterdir() if (p / "meta" / "info.json").exists()) if root.exists() else []
     if not shards:
-        raise FileNotFoundError(f"no LeRobot shards under /data/shards/{run}")
+        raise FileNotFoundError(f"no LeRobot shards under /data/shards/{sources or run}")
+    run = name or run
     dest, index = Path(f"/flux/datasets/{run}"), Path(f"/flux/index/{run}")
     if rebuild or not (dest / "meta" / "info.json").exists():
         local = Path("/tmp/merged") / run  # merge on local disk, then one copy to the Volume
@@ -238,11 +245,11 @@ def export(run: str, step: int | None = None, profile: str = "ema_0p10", tag: st
 @app.local_entrypoint()
 def main(step: str, run: str = "v1", val_episodes: int = 40, rebuild: bool = False,
          config: str = "flux/ur12e_train.json", steps: int = 0, tag: str = "", ckpt_step: int = 0,
-         profile: str = "ema_0p10"):
+         profile: str = "ema_0p10", name: str = "", sources: str = ""):
     if step == "download":
         download_base.remote()
     elif step == "index":
-        build_index.remote(run, val_episodes, rebuild)
+        build_index.remote(run, val_episodes, rebuild, "action.target", name, sources)
     elif step == "smoke":
         train.remote(run, config, steps or SMOKE_STEPS, tag or "smoke")
     elif step == "train":
