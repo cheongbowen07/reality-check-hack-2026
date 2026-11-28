@@ -1667,9 +1667,7 @@ class Expert:
             yield from self._push_nut_over(name, plan)
             pos, rot = self.pose(name)
             if abs(rot[2, 2]) > 0.8:
-                goal = next(g for g in self.env.task.goals if g.part == name)
-                if self._nut_landing_reachable(part, self.env.seats[goal.seat], pos, rot, self.q):
-                    return True
+                return True
         start = pos[:2].copy()
         finger = self.finger_choice(unit(np.array([rot[0, 2], rot[1, 2], 0.0])), at=pos)
         R = topdown(finger)
