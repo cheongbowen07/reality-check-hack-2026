@@ -540,6 +540,17 @@ class Expert:
               depth: float = 0.016, approach: float = 0.07, floor: float = TABLE_CLEAR,
               carry: float = 1.0, lift: float = 0.10, close_gap: float | None = None) -> Iterator[JointDelta]:
         gap = min(0.125, width + 0.035)
+        if not self._grasp_reachable(R, centre, width, depth, floor, approach):
+            # Near the edge of reach a straight-down grasp puts the wrist past the safety box: lean the
+            # approach outward (away from the robot base) so the wrist stays back toward the robot.
+            radial = np.array([centre[0], centre[1], 0.0])
+            if np.linalg.norm(radial) > 1e-6:
+                k = unit(np.cross(UP, unit(radial)))
+                for th in (math.radians(20), math.radians(35)):
+                    Rt = rot_axis(k, -th) @ R
+                    if self._grasp_reachable(Rt, centre, width, depth, floor, approach):
+                        R = Rt
+                        break
         R = self._pick_orientation(centre, R, width, depth, floor, approach)
         p = self.grasp_tcp(centre, R, width, depth, floor=floor)
         pre = p - R[:, 2] * approach
