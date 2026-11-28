@@ -594,36 +594,124 @@ class SceneEstimator:
             out[name] = Camera(name, c.pos + d[:3], c.R @ _rodrigues(d[3:]), c.fovy, False)
         return out
 
+    def _calibrate_side(self, obs: list, pose) -> Camera | None:
+        """One side camera's 6-DoF + focal scale from fixture keypoints at a KNOWN fixture pose (real cell: the
+        nominal pose). Priors: +-5 cm, +-3 deg, scale 1 +- 0.1. None with too few keypoints."""
+        import math as _m
+
+        from scipy.optimize import least_squares
+
+        if len(obs) < 6:
+            return None
+        c0 = obs[0][0]
+        kp = G.fixture_keypoints_world(pose)
+        f0 = G.focal(c0.fovy)
+
+        def cam_of(p):
+            f = f0 * p[6]
+            return c0.pos + p[:3], c0.R @ _rodrigues(p[3:6]), _m.degrees(2 * _m.atan(0.5 * G.IMG_H / f))
+
+        def resid(p):
+            pos, R, fovy = cam_of(p)
+            r = []
+            for _, k, uv, s in obs:
+                pr, _ = G.project(kp[k:k + 1], pos, R, fovy)
+                r.extend(((pr[0] - uv) / 1.5 * _m.sqrt(s)).tolist())
+            r.extend((p[:3] / 0.05).tolist())
+            r.extend((p[3:6] / _m.radians(3.0)).tolist())
+            r.append((p[6] - 1.0) / 0.1)
+            return np.array(r)
+
+        sol = least_squares(resid, np.r_[np.zeros(6), 1.0], loss="soft_l1", f_scale=2.0, max_nfev=300)
+        pos, R, fovy = cam_of(sol.x)
+        return Camera(c0.name, pos, R, fovy, False)
+
+    @staticmethod
+    def _magnification(cam: Camera, ref: Camera, at: np.ndarray) -> float:
+        """How much bigger a small object at `at` appears through `cam` than through `ref` (pixels per metre)."""
+        pts = np.array([at, at + [0.05, 0.0, 0.0], at + [0.0, 0.05, 0.0]])
+        a, _ = G.project(pts, cam.pos, cam.R, cam.fovy)
+        b, _ = G.project(pts, ref.pos, ref.R, ref.fovy)
+        la = np.linalg.norm(a[1] - a[0]) + np.linalg.norm(a[2] - a[0])
+        lb = np.linalg.norm(b[1] - b[0]) + np.linalg.norm(b[2] - b[0])
+        return float(la / max(lb, 1e-9))
+
+    @staticmethod
+    def _rescale(img: np.ndarray, k: float) -> np.ndarray:
+        """Zoom the image by k about its centre, same size (black borders when k < 1)."""
+        import cv2
+
+        h, w = img.shape[:2]
+        M = np.array([[k, 0.0, (1 - k) * 0.5 * w], [0.0, k, (1 - k) * 0.5 * h]])
+        return cv2.warpAffine(np.ascontiguousarray(img), M, (w, h), flags=cv2.INTER_LINEAR,
+                              borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+
+    @property
+    def REAL_RESCALE(self) -> bool:  # real mode: normalise each side camera's apparent scale (RC_REAL_RESCALE=0: off)
+        import os
+        return os.environ.get("RC_REAL_RESCALE", "0") == "1"
+
     def _estimate_real(self, images: dict[str, np.ndarray], proprio: dict) -> Scene:
+        """Real cell (see _detect_real): the fixture at its nominal pose; each side camera calibrated on the
+        fixture keypoints (6-DoF + focal scale), its image rescaled so parts near the fixture appear at the size
+        the net was trained on (the real right camera magnifies ~10% more than cell.json says, which made parts
+        read one size too big), then parts from the side views only; single-camera ghosts dropped."""
         t0 = time.perf_counter()
         names = [n for n in ("left", "right") if n in images]
+        pose = tuple(G.FIXTURE_NOMINAL)
         if not names:
-            pose = tuple(G.FIXTURE_NOMINAL)
             return Scene(fixture=pose, fixture_conf=0.5, parts=[], cameras=self.cameras(proprio["joint_pos"]),
                          seats=G.seats_world(pose), timing={"real_mode": 1.0})
-        hm, reg = self._infer([images[n] for n in names])
+        imgs = {n: np.asarray(images[n]) for n in names}
+        nominal = self.cameras(proprio["joint_pos"])
+        cams = dict(nominal)
+        hm, reg = self._infer([imgs[n] for n in names])
+        info = {}
+        if self.REAL_RESCALE:
+            centre = np.array([pose[0], pose[1], 0.06])
+            redo = []
+            for i, n in enumerate(names):
+                f, _ = self._decode(hm[i], reg[i], nominal[n])
+                cal = self._calibrate_side([(nominal[n], k, uv, s) for k, uv, s in f], pose)
+                if cal is None:
+                    continue
+                m = self._magnification(cal, nominal[n], centre)
+                info[f"mag_{n}"] = m
+                k = float(np.clip(1.0 / m, 0.85, 1.15))
+                if abs(k - 1.0) > 0.03:
+                    imgs[n] = self._rescale(imgs[n], k)
+                    f_new = G.focal(cal.fovy) * k
+                    cal = Camera(n, cal.pos, cal.R, math.degrees(2 * math.atan(0.5 * G.IMG_H / f_new)), False)
+                    redo.append(n)
+                cams[n] = cal
+            if redo:
+                hm, reg = self._infer([imgs[n] for n in names])
         t1 = time.perf_counter()
-        cams = self.cameras(proprio["joint_pos"])
-        pose = tuple(G.FIXTURE_NOMINAL)
         fix_obs, dets = [], {}
         for i, n in enumerate(names):
             f, d = self._decode(hm[i], reg[i], cams[n])
             fix_obs += [(cams[n], k, uv, s) for k, uv, s in f]
             dets[n] = d
-        cams.update(self._solve_cams_fixed(fix_obs, pose))
-        for n in names:
-            for d in dets.get(n, []):
-                c = cams[n]
-                d.X = G.ray_plane_z(d.uv[None], d.z, c.pos, c.R, c.fovy)[0]
+        if not self.REAL_RESCALE:
+            cams.update(self._solve_cams_fixed(fix_obs, pose))
+            for n in names:
+                for d in dets.get(n, []):
+                    c = cams[n]
+                    d.X = G.ray_plane_z(d.uv[None], d.z, c.pos, c.R, c.fovy)[0]
         clusters = self._associate(dets, ["right", "left"], cams)
         parts = [self._part_from_cluster(cl, cams) for cl in clusters]
         parts = [p for p in parts if p.pos[2] > -0.05 and p.confidence >= self.MIN_CONF]
         parts = self._merge_duplicates(parts)
+        # ghosts: a part seen by one camera only is dropped when weak, or when a part of the same kind seen by
+        # both cameras lies within 8 cm (the real left camera adds phantoms near real parts)
+        multi = [p for p in parts if len(p.views) >= 2]
+        parts = [p for p in parts if len(p.views) >= 2 or (p.confidence >= 0.5 and not any(
+            q.kind == p.kind and np.linalg.norm(q.pos[:2] - p.pos[:2]) < 0.08 for q in multi))]
         parts.sort(key=lambda p: -p.confidence)
         for i, p in enumerate(parts):
             p.name = f"p{i}_{p.part_id}"
         return Scene(fixture=pose, fixture_conf=0.5, parts=parts, cameras=cams, seats=G.seats_world(pose),
-                     timing={"net": t1 - t0, "geometry": time.perf_counter() - t1, "real_mode": 1.0,
+                     timing={"net": t1 - t0, "geometry": time.perf_counter() - t1, "real_mode": 1.0, **info,
                              **{f"p_real_{k}": v for k, v in self.last_real_probs.items()}})
 
     def estimate(self, images: dict[str, np.ndarray], proprio: dict, obs: dict | None = None,
@@ -634,6 +722,10 @@ class SceneEstimator:
         if ep is not None and ep != self._mode_episode:
             self._mode_episode = ep
             self.real_mode = self._detect_real(images, proprio)
+            if self.real_mode or max(self.last_real_probs.values(), default=0.0) > 0.5:
+                # visible in run logs: the real-cell path changes everything downstream
+                print(f"[perception] episode {ep}: real_mode={self.real_mode} "
+                      f"p_real={ {k: round(v, 3) for k, v in self.last_real_probs.items()} }", flush=True)
         elif ep is None and self._mode_episode is None and len(images) >= 2:
             self.real_mode = self._detect_real(images, proprio)
         if self.real_mode:
