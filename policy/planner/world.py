@@ -70,6 +70,20 @@ class FixturePose:
         c, s = math.cos(self.yaw), math.sin(self.yaw)
         return np.array([self.x + c * local[0] - s * local[1], self.y + s * local[0] + c * local[1]])
 
+    def to_local(self, world) -> np.ndarray:
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        dx, dy = float(world[0]) - self.x, float(world[1]) - self.y
+        return np.array([c * dx + s * dy, -s * dx + c * dy])
+
+    def distance(self, world) -> float:
+        """Distance from a world xy point to the footprint rectangle (0 inside), as the engine's."""
+        lx, ly = self.to_local(world)
+        return float(math.hypot(max(abs(lx) - HALF_FOOTPRINT[0], 0.0), max(abs(ly) - HALF_FOOTPRINT[1], 0.0)))
+
+
+# fixture_v3.json "footprint" (250 x 230 mm), the same numbers rc_engine.tasks.fixture uses
+HALF_FOOTPRINT = (0.125, 0.115)
+
 
 @dataclass(frozen=True)
 class Seat:
