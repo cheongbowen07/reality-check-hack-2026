@@ -162,6 +162,53 @@ def wrap(a: float) -> float:
 
 # ----------------------------------------------------------------------------- IK
 
+def _box_corners(lo, hi):
+    return np.array([(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+
+
+def _gripper_collision_bounds(model, mount):
+    bounds = []
+    for g in range(model.ngeom):
+        body = int(model.geom_bodyid[g])
+        if not (model.body(body).name.startswith("gripper/") and
+                (model.geom_contype[g] or model.geom_conaffinity[g])):
+            continue
+        mesh = int(model.geom_dataid[g])
+        if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+            first = model.mesh_vertadr[mesh]
+            points = model.mesh_vert[first:first + model.mesh_vertnum[mesh]]
+        elif model.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX:
+            points = _box_corners(-model.geom_size[g], model.geom_size[g])
+        else:
+            return None
+        points = points @ quat_mat(model.geom_quat[g]).T + model.geom_pos[g]
+        while body != mount:
+            for j in range(model.body_jntadr[body], model.body_jntadr[body] + model.body_jntnum[body]):
+                if model.jnt_type[j] != mujoco.mjtJoint.mjJNT_HINGE or not model.jnt_limited[j]:
+                    return None
+                axis, origin = model.jnt_axis[j], model.jnt_pos[j]
+                relative = points - origin
+                along = (relative @ axis)[:, None] * axis
+                radial = relative - along
+                tangent = np.cross(axis, radial)
+                lo, hi = model.jnt_range[j] - model.qpos0[model.jnt_qposadr[j]]
+                phase = np.arctan2(tangent, radial)
+                radius = np.hypot(radial, tangent)
+                endpoints = np.stack([radial * math.cos(t) + tangent * math.sin(t) for t in (lo, hi)])
+                period = 2 * math.pi
+                has_max = (phase - lo) % period <= hi - lo
+                has_min = (phase + math.pi - lo) % period <= hi - lo
+                lower = along + origin + np.where(has_min, -radius, endpoints.min(axis=0))
+                upper = along + origin + np.where(has_max, radius, endpoints.max(axis=0))
+                points = _box_corners(lower.min(axis=0), upper.max(axis=0))
+            points = points @ quat_mat(model.body_quat[body]).T + model.body_pos[body]
+            body = int(model.body_parentid[body])
+            if body == 0:
+                return None
+        bounds.append(_box_corners(points.min(axis=0), points.max(axis=0)))
+    return np.asarray(bounds) if bounds else None
+
+
 class IK:
     """Damped least squares on the TCP site of a private copy of the sim model."""
 
@@ -178,6 +225,30 @@ class IK:
         self.box_ids = np.array([model.body(b).id for b in BOX_BODIES])
         self.base_id = model.body("base_link").id
         self.flange_id = model.body("tool0").id
+        self.gripper_mount = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "gripper/base_mount")
+        self.gripper_bounds = None
+
+    def gripper_fixture_clearance(self, qs, fixture, top_z):
+        if self.gripper_mount < 0:
+            return 0.0
+        if self.gripper_bounds is None:
+            self.gripper_bounds = _gripper_collision_bounds(self.m, self.gripper_mount)
+        if self.gripper_bounds is None:
+            return 0.0
+        c, s = math.cos(fixture.yaw), math.sin(fixture.yaw)
+        to_local = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+        centre = np.array([fixture.x, fixture.y, 0.0])
+        fixture_lo = np.array([-0.125, -0.115, 0.0])
+        fixture_hi = np.array([0.125, 0.115, top_z])
+        clearance = math.inf
+        for q in qs:
+            self.fk(q)
+            p = self.d.xpos[self.gripper_mount]
+            R = self.d.xmat[self.gripper_mount].reshape(3, 3)
+            pts = self.gripper_bounds @ (R.T @ to_local) + (p - centre) @ to_local
+            gap = np.maximum(0.0, np.maximum(fixture_lo - pts.max(axis=1), pts.min(axis=1) - fixture_hi))
+            clearance = min(clearance, float(np.linalg.norm(gap, axis=1).min()))
+        return clearance
 
     def fk(self, q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         self.d.qpos[:6] = q
@@ -790,7 +861,7 @@ class Expert:
             elif kind == "nut":
                 if any(self.part(g.part).shape == "bolt" and g.seat in env.seats and
                        env.seats[g.seat].kind == "hole_vertical" for g in goals[:i]):
-                    if self._nut_push_plan(goal.part) is not None:
+                    if self._nut_push_plan(goal.part, body_override=False) is not None:
                         continue
                 if (yield from self._topple_nut(goal.part, observe=False)):
                     continue
@@ -1492,7 +1563,7 @@ class Expert:
                        -tip[2] + 0.5 * part.diameter)
         yield from self._drop_tilted(name, tilts, xy, lowest, observe=observe)
 
-    def _nut_push_plan(self, name):
+    def _nut_push_plan(self, name, *, body_override=True):
         if not self.fast or self.vary:
             return None
         goals = self.env.task.goals
@@ -1508,7 +1579,7 @@ class Expert:
         radius = part.across_flats / math.sqrt(3.0)
         fp = self.env.fixture_pose
         clearance = tip_for_gap(0.0) + 0.02
-        if abs(axis[2]) > 0.15 or abs(pos[2] - 0.5 * part.across_flats) > 0.007 or fp.distance(pos[:2]) < clearance:
+        if abs(axis[2]) > 0.15 or abs(pos[2] - 0.5 * part.across_flats) > 0.007:
             return None
         others = [self.pose(n)[0][:2] for n in self.env._parts if n != name]
         normal = unit(np.array([axis[0], axis[1], 0.0]))
@@ -1524,22 +1595,37 @@ class Expert:
             flat_pos[2] = 0.5 * part.thickness
             corridor = np.linspace(start[:2], (flat_pos + d * 0.02)[:2], 8)
             half_spacing = 0.5 * np.linalg.norm(corridor[1] - corridor[0])
-            if any(fp.distance(xy) < clearance + half_spacing or any(np.linalg.norm(xy - o) < 0.07 for o in others)
-                   for xy in corridor):
+            needs_body_check = (fp.distance(pos[:2]) < clearance or
+                                any(fp.distance(xy) < clearance + half_spacing for xy in corridor))
+            if needs_body_check and not body_override:
+                continue
+            if any(np.linalg.norm(xy - o) < 0.07 for xy in corridor for o in others):
                 continue
             try:
-                q = self._plan_transit(start + UP * 0.06, R, TRANSIT_Z, self.q)[-1]
+                qs = self._plan_transit(start + UP * 0.06, R, TRANSIT_Z, self.q)[-1:]
                 for p, speed in ((start, 0.12), (end, 0.08), (lift, 0.15)):
-                    q = self._plan_move(q, p, R, speed, fine=True)[-1]
+                    qs.extend(self._plan_move(qs[-1], p, R, speed, fine=True))
             except ExpertFail:
                 continue
+            if needs_body_check and not self._nut_body_clears(qs):
+                continue
             landings = [flat_pos + d * shift for shift in (-0.02, 0.0, 0.02)]
-            if all(self._nut_landing_reachable(part, seat, p, flat, q) for p in landings):
+            if all(self._nut_landing_reachable(part, seat, p, flat, qs[-1], body_override=body_override)
+                   for p in landings):
                 return R, start, end, lift, flat_pos, flat
         return None
 
-    def _nut_landing_reachable(self, part, seat, pos, rot, q):
-        if self.env.fixture_pose.distance(pos[:2]) < tip_for_gap(0.0) + 0.02:
+    def _nut_body_clears(self, path):
+        top = max(seat.top_z for seat in self.env.seats.values())
+        samples = [path[0]]
+        for a, b in zip(path, path[1:]):
+            n = max(1, math.ceil(float(np.abs(b - a).sum()) / 0.004))
+            samples.extend(a + (b - a) * (i / n) for i in range(1, n + 1))
+        return self.ik.gripper_fixture_clearance(samples, self.env.fixture_pose, top) >= 0.044
+
+    def _nut_landing_reachable(self, part, seat, pos, rot, q, *, body_override=True):
+        needs_body_check = self.env.fixture_pose.distance(pos[:2]) < tip_for_gap(0.0) + 0.02
+        if needs_body_check and not body_override:
             return False
         R, depth = self._nut_pocket_grasp(part, seat, pos, rot, q_start=q)
         width = part.across_flats
@@ -1550,12 +1636,12 @@ class Expert:
             return False
         quick = self._quick_grasp(part)
         try:
-            q = self._plan_transit(pre, R, TRANSIT_Z, q)[-1]
-            q = self._plan_move(q, p, R, 0.20 if quick else 0.12, fine=True)[-1]
-            self._plan_move(q, p + UP * 0.10, R, 0.25 if quick else 0.15, fine=True)
+            qs = self._plan_transit(pre, R, TRANSIT_Z, q)[-1:]
+            qs.extend(self._plan_move(qs[-1], p, R, 0.20 if quick else 0.12, fine=True))
+            qs.extend(self._plan_move(qs[-1], p + UP * 0.10, R, 0.25 if quick else 0.15, fine=True))
         except ExpertFail:
             return False
-        return True
+        return not needs_body_check or self._nut_body_clears(qs)
 
     def _push_nut_over(self, name, plan):
         R, start, end, lift, flat_pos, flat = plan
