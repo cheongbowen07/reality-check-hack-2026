@@ -848,6 +848,22 @@ class Expert:
     def _tray_target(self, goal, slot: int, slots: int) -> tuple[np.ndarray, np.ndarray]:
         return self.env.seated_pose(goal, slot, slots)
 
+    def _tray_spin(self, name, R_part, p_part, q_goal):
+        """A flat part is symmetric about the vertical: spin it so the fingers open along the tray's
+        long side, which keeps the couplers off the tray rim (>150 N there on the real arm is a stop)."""
+        p_tcp, R0 = self.tcp()
+        pp, Rp = self.pose(name)
+        f = (R_part @ Rp.T @ R0)[:, 1]
+        base = wrap(yaw_of(quat_mat(q_goal)[:, 0]) - yaw_of(f))
+        o = Rp.T @ (p_tcp - pp)
+        best = None
+        for yaw in (base, wrap(base + math.pi)):
+            Rc = rot_axis(UP, yaw) @ R_part
+            ok, room = self._wrist_ok(p_part + Rc @ o, Rc @ Rp.T @ R0)
+            if ok and (best is None or room > best[0]):
+                best = (room, Rc)
+        return best[1] if best else R_part
+
     def _bolt_lying_grasp(self, name: str, tilt: float = 0.0, toward_head: float = 0.0):
         """Grasp across the shank. `tilt` leans the approach toward the tip by that angle (in the
         vertical plane of the bolt), `toward_head` slides the grasp toward the head (0 = near the
@@ -971,7 +987,7 @@ class Expert:
         else:
             yield from self._pick(name, R, pos, width, depth=0.010)
         seat = self.env.seats[goal.seat]
-        p_goal, _ = self._tray_target(goal, slot, slots)
+        p_goal, q_goal = self._tray_target(goal, slot, slots)
         _, Rp = self.pose(name)
         if part.shape == "washer":
             # A rim grip creeps and the washer can pop out on the way down: let it go from the hover,
@@ -982,7 +998,8 @@ class Expert:
             yield from self._set_grip(1.0, steps=6)
         else:
             z = seat.floor_z + 0.5 * max(part.thickness, 0.004) + 0.012
-            yield from self._place(name, np.array([p_goal[0], p_goal[1], z]), Rp)
+            p_part = np.array([p_goal[0], p_goal[1], z])
+            yield from self._place(name, p_part, self._tray_spin(name, Rp, p_part, q_goal))
 
     def _nut_edge_to_tray(self, name, goal, slot, slots):
         part = self.part(name)
