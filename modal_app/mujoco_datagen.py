@@ -34,7 +34,7 @@ app = modal.App("rc-mujoco-datagen")
 
 
 @app.function(image=image, cpu=4.0, memory=8192, timeout=4 * 3600, volumes={"/data": volume}, retries=1)
-def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str) -> dict:
+def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str, noise: float = 0.0) -> dict:
     import shutil
     import time
 
@@ -47,7 +47,7 @@ def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str) -
     dest = Path("/data/shards") / run / name
     if (dest / "meta" / "info.json").exists():
         return {"name": name, "skipped": "exists"}
-    res = record(task_id, list(seeds), local, profile=profile, repo_id=f"local/{name}",
+    res = record(task_id, list(seeds), local, profile=profile, repo_id=f"local/{name}", noise=noise,
                  log=lambda m: print(m, flush=True))
     if dest.exists():
         shutil.rmtree(dest)
@@ -66,14 +66,19 @@ def list_variants() -> list:
     return list(VARIANTS)
 
 
-def plan(kind: str) -> list[tuple[str, list, str]]:
-    """(task, seeds, profile) per shard. Seeds start at 10000: 0-199 stay our evaluation seeds."""
+def plan(kind: str) -> list[tuple]:
+    """(task, seeds, profile, noise) per shard. Seeds start at 10000: 0-199 stay our evaluation seeds.
+    `noisy` (run v2): new seeds from 20000, every shard with DART noise 0.006, half of them wide."""
     variants = list_variants.remote()
     public = ["bolt_to_tray", "bolt_and_nut_to_fixture"]
     if kind == "smoke":
-        return [("bolt_to_tray", [10000, 10001], "public"), ("var_bolt_m24_nut_m36_fixture", [10000], "wide")]
+        return [("bolt_to_tray", [10000, 10001], "public", 0.0), ("var_bolt_m24_nut_m36_fixture", [10000], "wide", 0.0)]
+    first, noise, wide_every = 10000, 0.0, 3
     if kind == "full":
         per_public, per_variant, shard = 480, 80, 16
+    elif kind == "noisy":
+        per_public, per_variant, shard = 320, 64, 16
+        first, noise, wide_every = 20000, 0.006, 2
     elif kind == "medium":
         per_public, per_variant, shard = 96, 16, 16
     else:
@@ -81,15 +86,16 @@ def plan(kind: str) -> list[tuple[str, list, str]]:
     jobs = []
     for tasks, n in ((public, per_public), (variants, per_variant)):
         for t in tasks:
-            for i, s0 in enumerate(range(10000, 10000 + n, shard)):
-                jobs.append((t, list(range(s0, s0 + shard)), "wide" if i % 3 == 2 else "public"))
+            for i, s0 in enumerate(range(first, first + n, shard)):
+                jobs.append((t, list(range(s0, s0 + shard)), "wide" if i % wide_every == wide_every - 1 else "public", noise))
     return jobs
 
 
 @app.local_entrypoint()
 def main(plan_name: str = "smoke", run: str = "smoke1"):
     jobs = plan(plan_name)
-    args = [(t, seeds, prof, run, f"{t}__{seeds[0]}_{seeds[-1]}__{prof}") for t, seeds, prof in jobs]
+    args = [(t, seeds, prof, run, f"{t}__{seeds[0]}_{seeds[-1]}__{prof}" + (f"__n{noise:g}" if noise else ""), noise)
+            for t, seeds, prof, noise in jobs]
     print(f"{len(args)} shards, {sum(len(a[1]) for a in args)} seeds", flush=True)
     results = []
     for res in record_shard.starmap(args, return_exceptions=True, order_outputs=False):
