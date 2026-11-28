@@ -442,6 +442,11 @@ class SceneEstimator:
         for p in parts:
             if any(q.kind == p.kind and np.linalg.norm(q.pos[:2] - p.pos[:2]) < 0.025 for q in keep):
                 continue
+            # a bolt whose centre lies on a more confident bolt's axis (within 25 mm of its head-tip segment) is
+            # that bolt seen in part (an end detected as a small bolt); spawned parts are >= 33 mm apart there
+            if p.kind == "bolt" and any(q.kind == "bolt" and q.head is not None
+                                        and _seg_dist(p.pos[:2], q.head[:2], q.tip[:2]) < 0.025 for q in keep):
+                continue
             keep.append(p)
         return keep
 
@@ -762,6 +767,12 @@ class SceneEstimator:
 
 
 # ----------------------------------------------------------------------------- helpers
+
+def _seg_dist(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
+    ab = b - a
+    t = float(np.clip((p - a) @ ab / max(float(ab @ ab), 1e-12), 0.0, 1.0))
+    return float(np.linalg.norm(p - (a + t * ab)))
+
 
 def _cluster_point(cl: list) -> np.ndarray:
     """A cluster's working position: its wrist detection's point if any (exact camera, near top-down), else the
