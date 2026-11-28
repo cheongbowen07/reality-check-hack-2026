@@ -123,7 +123,7 @@ class Expert:
     grasp misses."""
 
     LIFT_Z = 0.22
-    MAX_ATTEMPTS = 4
+    MAX_ATTEMPTS = 5
 
     def __init__(self, env: TabletopEnv) -> None:
         self.env = env
@@ -162,6 +162,59 @@ class Expert:
             return np.array([pos[0], pos[1], 0.028]), rot_down(ref_yaw), "inside"
         yaw = nearest_yaw(math.atan2(R[1, 0], R[0, 0]), ref_yaw)  # a nut: pinch across two flats
         return np.array([pos[0], pos[1], pos[2]]), rot_down(yaw), "flat"
+
+    def needs_relay(self, name: str) -> bool:
+        """True when part `name` must first be set down lying flat: a nut standing on a flat (we can only seat a
+        nut held flat), or a bolt bound for a hole that leans or stands head-down."""
+        part = self.env.task.part(name).part
+        pos, R = self.env.part_pose(name)
+        if part.shape == "nut":
+            return abs(R[2, 2]) < 0.5
+        if part.shape == "bolt" and getattr(self, "for_hole", False):
+            return self.env.bolt_points(name)["axis"][2] < -0.3
+        return False
+
+    def relay(self, name: str, ref_yaw: float, attempt: int) -> bool:
+        """Pick the part up as it stands, turn it a quarter (or most of one) in the air, and set it down lying
+        flat beside where it was. Returns False when the episode ended."""
+        env = self.env
+        part = env.task.part(name).part
+        pos, Rp = env.part_pose(name)
+        if part.shape == "nut":
+            yaw = nearest_yaw(math.atan2(Rp[1, 2], Rp[0, 2]), ref_yaw)  # pads on its two faces
+            g, R_g = np.array([pos[0], pos[1], max(pos[2] + 0.008, PAD_FLOOR)]), rot_down(yaw)
+            turn_axis, turn = 0, math.radians(65)  # about the hand's x: the nut's faces turn toward up/down
+        else:
+            g, R_g, _ = self.grasp_for(name, ref_yaw, attempt)  # along the shank, as for the tray task
+            turn_axis, turn = 1, math.pi / 2  # about the finger axis: the shank turns horizontal
+        approach = R_g[:, 2]
+        self._go(np.array([self.cmd[0], self.cmd[1], max(self.cmd[2], self.LIFT_Z)]), self.R, OPEN)
+        self._go(g - approach * 0.10, R_g, OPEN)
+        self._go(g, R_g, OPEN, hold=3)
+        self._go(g, R_g, CLOSED, hold=15)
+        z0 = pos[2]
+        self._go(np.array([g[0], g[1], 0.16]), R_g, CLOSED)
+        if env.part_pose(name)[0][2] < z0 + 0.04:
+            self._go(self.cmd, self.R, OPEN, hold=5)
+            return True  # missed; the caller plans again
+        u = R_g[:, turn_axis]
+        K = np.array([[0, -u[2], u[1]], [u[2], 0, -u[0]], [-u[1], u[0], 0]])
+        best = None
+        for ang in (turn, -turn):  # whichever way keeps the hand reachable and higher
+            Q = np.eye(3) + math.sin(ang) * K + (1 - math.cos(ang)) * K @ K
+            R2 = Q @ R_g
+            q = self.kin.ik(env.target, self.cmd, R2, iters=60)
+            p, _ = self.kin.fk(q)
+            err = float(np.linalg.norm(p - self.cmd))
+            if best is None or err < best[0]:
+                best = (err, R2)
+        self._go(self.cmd, best[1], CLOSED, hold=5, rot_rate=ROT_RATE_HELD)
+        low = self.lowest_below_pinch(name)
+        self._go(np.array([self.cmd[0], self.cmd[1], low + 0.012]), best[1], CLOSED, hold=3)
+        self._go(self.cmd, best[1], OPEN, hold=15)
+        self._go(np.array([self.cmd[0], self.cmd[1], self.LIFT_Z]), best[1], OPEN)
+        self._go(self.cmd, rot_down(ref_yaw), OPEN, hold=10)
+        return True
 
     def lowest_below_pinch(self, name: str) -> float:
         """How far the part's lowest point hangs below the pinch point right now."""
@@ -232,6 +285,10 @@ class Expert:
         seat0 = env.seats.get(goal.seat) if goal.seat else None
         self.for_hole = seat0 is not None and seat0.kind == "hole_vertical"
         for attempt in range(self.MAX_ATTEMPTS):
+            if self.needs_relay(name):
+                kinds.append("relay")
+                self.relay(name, ref_yaw, attempt)
+                continue
             g_pos, R_g, kind = self.grasp_for(name, ref_yaw, attempt)
             kinds.append(kind)
             hold_g, self.free_g = (OPEN, CLOSED) if kind == "inside" else (CLOSED, OPEN)
