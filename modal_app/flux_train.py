@@ -115,7 +115,7 @@ def _merge(shards: list[Path], out: Path, run: str) -> None:
 
 @app.function(image=index_image, cpu=8.0, memory=65536, timeout=4 * 3600, ephemeral_disk=200 * 1024,
               volumes={"/data": datasets, "/flux": flux})
-def build_index(run: str, val_episodes: int = 40, rebuild: bool = False) -> dict:
+def build_index(run: str, val_episodes: int = 40, rebuild: bool = False, action_key: str = "action.target") -> dict:
     import shutil
 
     shards = sorted(p for p in Path(f"/data/shards/{run}").iterdir() if (p / "meta" / "info.json").exists())
@@ -139,7 +139,8 @@ def build_index(run: str, val_episodes: int = 40, rebuild: bool = False) -> dict
     out = subprocess.run(
         ["flux-action", "index-lerobot", "--source-root", str(dest), "--output-dir", str(index),
          "--camera", "wrist=observation.images.wrist", "--camera", "left=observation.images.left",
-         "--camera", "right=observation.images.right", "--action-parameterization", "joint_relative",
+         "--camera", "right=observation.images.right", "--action-key", action_key,
+         "--action-parameterization", "joint_relative",
          "--absolute-action-dims", "6", "--chunk-size", "16", "--val-episodes", str(val_episodes)],
         check=True, capture_output=True, text=True)
     flux.commit()
@@ -223,7 +224,8 @@ def export(run: str, step: int | None = None, profile: str = "ema_0p10", tag: st
     shutil.copy2(WEIGHTS / "video_vae.safetensors", dest / "video_vae.safetensors")
     shutil.copytree(WEIGHTS / "text_encoder", dest / "text_encoder", ignore=shutil.ignore_patterns(".cache"))
     (dest / "rc_policy.json").write_text(json.dumps(
-        {"model": "flux", "chunk": 16, "mode": "measured", "lead": 1, "resync_tol": 0.5, "device": "cuda"},
+        # Trained on action.target (the engine's commanded target after each step): convert exactly.
+        {"model": "flux", "chunk": 16, "mode": "target", "lead": 0, "resync_tol": 0.5, "device": "cuda"},
         indent=2) + "\n")
     flux.commit()
     sizes = {p.name: round(sum(f.stat().st_size for f in ([p] if p.is_file() else p.rglob("*")) if f.is_file())
