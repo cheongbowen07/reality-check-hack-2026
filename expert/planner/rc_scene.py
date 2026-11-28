@@ -86,9 +86,12 @@ class PlannerExpert:
                            render=self.env.render, max_steps=max_steps)
 
 
-def run_episode(task: str, seed: int, *, record: bool = False, env: tt.TabletopEnv | None = None,
+def run_episode(task, seed: int, *, record: bool = False, env: tt.TabletopEnv | None = None,
                 recorder=None, render: bool = False, max_steps: int | None = None) -> dict:
-    env = env or tt.TabletopEnv(task)
+    if env is None:
+        from .variants import task as lookup
+        env = tt.TabletopEnv(lookup(task) if isinstance(task, str) else task)
+    task = env.task_def.task_id
     env.render = render
     obs = env.reset(seed)
     scene = RcScene(env)
@@ -134,7 +137,8 @@ def main() -> None:
     parser.add_argument("--task", default="bolt_to_tray")
     parser.add_argument("--seeds", default="0-9")
     args = parser.parse_args()
-    env = tt.TabletopEnv(args.task)
+    from .variants import task as lookup
+    env = tt.TabletopEnv(lookup(args.task))
     results = []
     for seed in _seeds(args.seeds):
         t0 = time.time()

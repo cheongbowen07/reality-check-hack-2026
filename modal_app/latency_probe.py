@@ -22,7 +22,9 @@ FLUX_SRC = Path(os.environ.get("FLUX_SRC", Path(__file__).resolve().parents[1] /
 image = (
     modal.Image.from_registry(JUDGE_IMAGE)
     .entrypoint([])
-    .env({"F3_NATTEN_BACKEND": "flex-fna", "HF_HOME": "/cache/hf", "PYTHONPATH": "/opt/flux"})
+    # The judge image is offline (HF_HUB_OFFLINE=1); the probe downloads, so turn it back on here.
+    .env({"F3_NATTEN_BACKEND": "flex-fna", "HF_HOME": "/cache/hf", "PYTHONPATH": "/opt/flux",
+          "HF_HUB_OFFLINE": "0", "TRANSFORMERS_OFFLINE": "0", "HF_DATASETS_OFFLINE": "0"})
     .add_local_dir(FLUX_SRC / "flux_action", "/opt/flux/flux_action")
 )
 cache = modal.Volume.from_name("rc-hf-cache", create_if_missing=True)
@@ -114,10 +116,12 @@ def probe(calls: int = 12) -> dict:
     report["max_mem_gib"] = round(torch.cuda.max_memory_allocated() / 2**30, 1)
     report["nvidia_smi"] = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version,memory.used",
                                            "--format=csv,noheader"], capture_output=True, text=True).stdout
-    return report
+    text = json.dumps(report, indent=2, default=str)  # config values can be torch objects
+    print(text, flush=True)
+    return text
 
 
 @app.local_entrypoint()
 def main(calls: int = 12):
     import json
-    print(json.dumps(probe.remote(calls), indent=2))
+    print(probe.remote(calls))

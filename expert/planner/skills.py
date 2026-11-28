@@ -160,9 +160,9 @@ def _frame_from(u_local: np.ndarray, a_local: np.ndarray, u_world: np.ndarray, a
     return basis(u_world, a_world) @ basis(u_local, a_local).T
 
 
-def insert_bolt(scene: Scene, tr: Tracker, name: str, seat_id: str, *, fast: float, slow: float) -> Iterator[Command]:
-    """Turn the grasped bolt tip-down over its hole with the tool horizontal, lower, and let it drop in."""
-    seat = scene.seat(seat_id)
+def _insert_plan(scene: Scene, tr: Tracker, name: str, seat) -> tuple[np.ndarray, np.ndarray, float, dict]:
+    """(tool rotation, site at release, align height above it, in-hand points) from the bolt's current
+    pose in the hand. Called again after the turn: long bolts swing in the pads while being turned."""
     local = _in_site(scene, name, tr)
     u_local = _unit(local["tip"] - local["under_head"])
     fyaw = scene.fixture_yaw()
@@ -173,11 +173,34 @@ def insert_bolt(scene: Scene, tr: Tracker, name: str, seat_id: str, *, fast: flo
     pad_local = local["under_head"] + u_local * UNDER_HEAD_GRIP
     site_release = hole - rot @ pad_local
     site_release[2] = INSERT_RELEASE_SITE_Z - (rot @ pad_local)[2]
+    # Long bolts reach well into the hole at the release height: align with the tip 1.5 cm above the
+    # mouth, then go straight down, so the tip never cuts across the fixture's top face.
+    tip_release_z = float((site_release + rot @ local["tip"])[2])
+    align_dz = max(0.03, seat.top_z + 0.015 - tip_release_z)
+    return rot, site_release, align_dz, local
+
+
+def insert_bolt(scene: Scene, tr: Tracker, name: str, seat_id: str, *, fast: float, slow: float) -> Iterator[Command]:
+    """Turn the grasped bolt tip-down over its hole with the tool horizontal, lower, and let it drop in."""
+    seat = scene.seat(seat_id)
+    fyaw = scene.fixture_yaw()
+    approach = np.array([math.cos(fyaw), math.sin(fyaw), 0.0])
+    rot, site_release, align_dz, local = _insert_plan(scene, tr, name, seat)
     carry_z = _carry_height(tr, float(local["hang"]))
     yield from move(tr, Pose(np.array([*tr.ref.pos[:2], carry_z]), tr.ref.rot), speed=fast, phase="raise")
-    above = site_release + np.array([0.0, 0.0, max(0.06, carry_z - site_release[2])]) - 0.05 * approach
+    above = site_release + np.array([0.0, 0.0, max(0.06, align_dz + 0.03, carry_z - site_release[2])]) - 0.05 * approach
     yield from move(tr, Pose(above, rot), speed=fast, phase="transfer", turn_speed=2.5)
-    yield from move(tr, Pose(site_release + [0, 0, 0.03], rot), speed=slow, phase="align", tol=0.003)
+    yield from hold(tr, 3, "transfer_settle")
+    rot, site_release, align_dz, _ = _insert_plan(scene, tr, name, seat)  # re-measure after the turn
+    yield from move(tr, Pose(site_release + [0, 0, align_dz], rot), speed=slow, phase="align", tol=0.003)
+    hole_xy = np.asarray(seat.xy, dtype=float)
+    for _ in range(3):  # put the tip itself over the hole axis
+        yield from hold(tr, 2, "align_settle")
+        err = hole_xy - scene.part_points(name)["tip"][:2]
+        if float(np.linalg.norm(err)) < 0.0012:
+            break
+        site_release[:2] += err
+        yield from move(tr, Pose(site_release + [0, 0, align_dz], rot), speed=slow, phase="align_fix", tol=0.0015)
     yield from move(tr, Pose(site_release, rot), speed=0.15, phase="insert", tol=0.002)
     yield from hold(tr, 6, "release", gripper=1.0)
     yield from move(tr, Pose(site_release - 0.06 * approach + [0, 0, 0.05], rot), speed=slow, phase="retreat")
@@ -235,6 +258,24 @@ def _away_from_fixture(scene: Scene, point: np.ndarray) -> np.ndarray:
     return _unit(np.array([d[0], d[1], 0.0]))
 
 
+def _axis_rot(axis: np.ndarray, angle: float) -> np.ndarray:
+    a = _unit(axis)
+    k = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + math.sin(angle) * k + (1 - math.cos(angle)) * k @ k
+
+
+def _tilted(rot: np.ndarray, local: dict, away: np.ndarray, angle: float) -> np.ndarray:
+    """`rot` turned by `angle` about the closing axis, in the sense that swings the bolt's head (the
+    end far from the grasp) towards `away`."""
+    best, score = rot, -np.inf
+    for sign in (1.0, -1.0):
+        r = _axis_rot(rot[:, 1], sign * angle) @ rot
+        head = r @ local["head"]
+        if float(np.dot(head[:2], away[:2])) > score:
+            best, score = r, float(np.dot(head[:2], away[:2]))
+    return best
+
+
 def lay_down_bolt(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float) -> Iterator[Command]:
     """A bolt leaning or standing head-down: take it near the tip, carry it clear of the fixture and
     let it fall over onto the table, so the lying-bolt grasp applies."""
@@ -243,11 +284,23 @@ def lay_down_bolt(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: fl
         return False
     pts = scene.part_points(name)
     away = _away_from_fixture(scene, pts["centre"])
-    hang = float(_in_site(scene, name, tr)["hang"])
-    target = tr.ref.pos + 0.07 * away
-    target[2] = hang + 0.012  # lowest point (the head) just above the table
+    local = _in_site(scene, name, tr)
+    hang = float(local["hang"])
     yield from move(tr, Pose(np.array([*tr.ref.pos[:2], tr.ref.pos[2] + 0.03]), tr.ref.rot), speed=slow, phase="laydown_lift")
-    yield from move(tr, Pose(target, tr.ref.rot), speed=slow, phase="laydown_move")
+    if abs(float(_unit(pts["tip"] - pts["under_head"])[2])) > 0.9:
+        # Standing on its head: it would land on its head again, so tilt it ~70 deg about the closing
+        # axis (head swinging away from the fixture) and set the head down beside the grasp.
+        rot = _tilted(tr.ref.rot, local, away, math.radians(70))
+        radius = 0.5 * scene.part_info(name).across_flats / math.cos(math.pi / 6)
+        low = min(float((rot @ local[k])[2]) for k in ("head", "tip", "under_head")) - radius
+        target = tr.ref.pos + 0.05 * away
+        target[2] = 0.015 - low
+        yield from move(tr, Pose(target + [0, 0, 0.04], rot), speed=slow, phase="laydown_tilt", turn_speed=2.0)
+        yield from move(tr, Pose(target, rot), speed=slow, phase="laydown_move")
+    else:
+        target = tr.ref.pos + 0.07 * away
+        target[2] = hang + 0.012  # lowest point (the head) just above the table
+        yield from move(tr, Pose(target, tr.ref.rot), speed=slow, phase="laydown_move")
     yield from hold(tr, 5, "laydown_release", gripper=1.0)
     yield from move(tr, Pose(tr.ref.pos + [0, 0, 0.08], tr.ref.rot), speed=slow, phase="laydown_up")
     yield from hold(tr, 6, "laydown_settle")

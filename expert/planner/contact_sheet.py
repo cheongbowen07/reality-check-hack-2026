@@ -32,7 +32,8 @@ def main() -> None:
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
-    env = tt.TabletopEnv(args.task)
+    from .variants import task as lookup
+    env = tt.TabletopEnv(lookup(args.task))
     obs = env.reset(args.seed)
     tracker = Tracker(Arm(env.model), obs.joint_pos)
     script = goal_script(RcScene(env), tracker, [(g.part, g.seat) for g in env.task.goals])
