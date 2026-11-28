@@ -222,6 +222,25 @@ class Expert:
             self.speed = self.base_speed * float(self.rng.uniform(0.85, 1.25))
         self._gen = self._script()
 
+    def start_recovery(self) -> None:
+        """After a failure: let go, lift, go home, then stop (the caller re-observes and re-plans)."""
+        self.failed, self.reason, self.done = False, "", False
+        self.carry = 1.0
+        self._gen = self._recover()
+
+    def _recover(self) -> Iterator[JointDelta]:
+        yield from self._set_grip(1.0, steps=10)
+        p, R = self.tcp()
+        try:
+            yield from self._move(np.array([p[0], p[1], max(p[2], 0.25)]), R, speed=0.2)
+        except ExpertFail:
+            pass
+        home = getattr(self.env, "home_q", None)
+        if home is not None:
+            yield from self._move_joints(np.asarray(home, float))
+        yield from self._hold(6)
+        yield SYNC
+
     def act(self, sync: bool = False) -> JointDelta | Sync | None:
         """Next action; None when finished. With sync=True, Sync markers are returned too."""
         if self.done:

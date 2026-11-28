@@ -26,6 +26,7 @@ import numpy as np
 from rc_sdk.policy import Policy
 
 CHUNK = int(os.environ.get("RC_CHUNK", "16"))
+MAX_RETRIES = int(os.environ.get("RC_RETRIES", "2"))
 
 
 def weights_dir() -> Path:
@@ -74,12 +75,23 @@ class RCScriptedPolicy(Policy):
         return {k: (decode_jpeg(v) if isinstance(v, str) else np.asarray(v)) for k, v in imgs.items()}
 
     def _start(self, obs: dict) -> None:
-        from policy.planner.instructions import ScenePart, parse
 
         w = self.world
         proprio = obs["proprio"]
         w.reset_episode(proprio["joint_pos"], int(obs["step"]), seed=0)
         w.update(proprio)
+        self.retries = 0
+        self._phase = "plan"
+        self._plan_scene(obs)
+        self.expert.reset()
+        self._done = False
+
+    def _plan_scene(self, obs: dict, only_unmet: bool = False) -> None:
+        """Estimate the scene from obs's images, parse the instruction into goals over it."""
+        from policy.planner.instructions import ScenePart, parse
+
+        w = self.world
+        proprio = obs["proprio"]
         scene = self.estimator.estimate(self._images(obs), proprio, obs)
         w.set_fixture(*scene.fixture)
         parts = [(p.name, p.part_id, p.position, p.rotation) for p in scene.parts]
@@ -87,12 +99,36 @@ class RCScriptedPolicy(Policy):
         scene_parts = [ScenePart(p.name, p.part_id.split("_")[0], part_size(p.part_id),
                                  (float(p.position[0]), float(p.position[1]))) for p in scene.parts]
         goals = parse(obs.get("instruction", ""), scene_parts, w.seats["tray"].xy)
+        if only_unmet:
+            goals = [g for g in goals if not self._satisfied(g)]
         w.task.goals = goals
         self.goals = goals
-        print(f"[rc-scripted] episode {obs['episode_id']}: {len(scene.parts)} parts, goals "
+        print(f"[rc-scripted] episode {obs['episode_id']} step {obs['step']}: {len(scene.parts)} parts, goals "
               f"{[(g.part, g.seat, g.on) for g in goals]}", flush=True)
-        self.expert.reset()
-        self._done = False
+
+    def _satisfied(self, g) -> bool:
+        """Does the estimated scene already show this goal met? (Used when re-planning.)"""
+        w = self.world
+        try:
+            pos, R = w.part_pose(g.part)
+            part = w._parts[g.part].part
+            if not g.seat:
+                c = w.bolt_points(g.on)["centre"]
+                return float(np.hypot(*(pos[:2] - c[:2]))) < 0.008
+            seat = w.seats[g.seat]
+            d = float(np.hypot(pos[0] - seat.xy[0], pos[1] - seat.xy[1]))
+            if seat.kind == "tray":
+                u, v = seat.local(pos)
+                return abs(u) < seat.half[0] and abs(v) < seat.half[1] and pos[2] < seat.top_z + 0.05
+            if seat.kind == "hole_vertical":
+                if part.shape == "washer":
+                    return d < 0.006 and abs(pos[2] - (seat.top_z + 0.5 * part.thickness)) < 0.01
+                return d < 0.005 and R[2, 0] > 0.9
+            if seat.kind == "hex_pocket":
+                return d < 0.005 and abs(R[2, 2]) > 0.9 and pos[2] < seat.top_z + 0.01
+        except Exception:
+            return False
+        return False
 
     def _reobserve(self, name: str) -> bool:
         if self._last_obs is None:
@@ -153,9 +189,29 @@ class RCScriptedPolicy(Policy):
         while len(actions) < self.chunk and not self._done:
             a = self.expert.act(sync=True)
             if a is None:
+                if self._phase == "recover":  # back home: look again and plan what is left
+                    self._phase = "plan"
+                    try:
+                        self._plan_scene(self._last_obs, only_unmet=True)
+                    except Exception as exc:
+                        print(f"[rc-scripted] re-plan failed: {exc}", flush=True)
+                        self._done = True
+                        break
+                    if not self.world.task.goals:
+                        self._done = True
+                        break
+                    self.expert.reset()
+                    continue
+                why = self.expert.reason if self.expert.failed else "plan finished but the episode goes on"
+                if self.retries < MAX_RETRIES:
+                    self.retries += 1
+                    print(f"[rc-scripted] retry {self.retries}: {why}", flush=True)
+                    self.world.held = None
+                    self.expert.start_recovery()
+                    self._phase = "recover"
+                    continue
+                print(f"[rc-scripted] giving up: {why}", flush=True)
                 self._done = True
-                if self.expert.failed:
-                    print(f"[rc-scripted] plan failed: {self.expert.reason}", flush=True)
                 break
             if isinstance(a, Sync):
                 if actions:
