@@ -75,8 +75,10 @@ def grade_task(task_id, seeds, model, revision, ckpt):
     if ckpt:
         from eval.checkpoints import checkpoint_path, ready_checkpoint
 
-        snapshot = checkpoint_path(ckpt).resolve()
-        if not snapshot.is_relative_to(TRAIN_PATH) or not ready_checkpoint(snapshot):
+        snapshot = checkpoint_path(ckpt)
+        if not snapshot.resolve().is_relative_to(Path(TRAIN_PATH).resolve()):
+            raise ValueError(f"Checkpoint resolves outside the mounted training volume: {ckpt}")
+        if not ready_checkpoint(snapshot):
             raise ValueError(f"Checkpoint is missing or incomplete: {ckpt}")
         print(f"{task_id}: using {ckpt}", flush=True)
     else:
