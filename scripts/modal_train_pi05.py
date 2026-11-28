@@ -65,6 +65,7 @@ RENAME = {
     "observation.images.wrist": "observation.images.left_wrist_0_rgb",
     "observation.images.right": "observation.images.right_wrist_0_rgb",
 }
+PUBLIC_TASKS = {"bolt_to_tray", "bolt_and_nut_to_fixture"}
 TOKENIZER_REPO = "google/paligemma-3b-pt-224"  # gated; the hf-token account must have accepted its terms
 MEAN_STD = {"VISUAL": "IDENTITY", "STATE": "MEAN_STD", "ACTION": "MEAN_STD"}
 GEMMA_NOTICE = """This repository contains a model derived from PaliGemma and Gemma, and the PaliGemma tokenizer.
@@ -108,6 +109,7 @@ def train(
     steps: int,
     batch_size: int,
     save_freq: int,
+    log_freq: int,
     lr: float | None,
     norm: str,
     freeze_vision_encoder: bool,
@@ -115,6 +117,7 @@ def train(
     scheduler_warmup_steps: int | None,
     scheduler_decay_steps: int | None,
     dataset_revision: str | None,
+    public_tasks_only: bool,
     gpu_count: int,
 ) -> str:
     out = CKPT / "runs" / job
@@ -129,7 +132,45 @@ def train(
         if not (root / "meta" / "info.json").is_file():
             raise FileNotFoundError(f"missing LeRobot metadata under --dataset-root: {root}")
         data_args = [f"--dataset.repo_id=local/{root.name}", f"--dataset.root={root}"]
+        if public_tasks_only:
+            extras_path = root / "meta" / "episodes_extra.jsonl"
+            stats_path = root / "meta" / "stats.json"
+            if not extras_path.is_file() or not stats_path.is_file():
+                raise FileNotFoundError("public-task filtering requires episodes_extra.jsonl and stats.json")
+            episode_indices = sorted({
+                int(row["episode_index"])
+                for line in extras_path.read_text().splitlines()
+                if line.strip()
+                for row in [json.loads(line)]
+                if row.get("task") in PUBLIC_TASKS and row.get("episode_index") is not None
+            })
+            total_episodes = int(json.loads((root / "meta" / "info.json").read_text())["total_episodes"])
+            invalid_indices = [index for index in episode_indices if index < 0 or index >= total_episodes]
+            if invalid_indices:
+                raise ValueError(f"public episode indices fall outside [0, {total_episodes}): {invalid_indices[:10]}")
+            stats = json.loads(stats_path.read_text())
+            missing_quantiles = [
+                f"{feature}.{quantile}"
+                for feature in ("action", "observation.state")
+                for quantile in ("q01", "q99")
+                if quantile not in stats.get(feature, {})
+            ]
+            if missing_quantiles:
+                print(
+                    f"[train] raw stats lack {missing_quantiles}; using all dataset episodes",
+                    flush=True,
+                )
+            else:
+                if not episode_indices:
+                    raise ValueError("no public-task episodes found in episodes_extra.jsonl")
+                data_args.append(f"--dataset.episodes={json.dumps(episode_indices, separators=(',', ':'))}")
+                print(
+                    f"[train] selected {len(episode_indices)} public-task episodes with existing raw q01/q99 stats",
+                    flush=True,
+                )
     else:
+        if public_tasks_only:
+            raise ValueError("--public-tasks-only requires --dataset-root")
         data_args = [f"--dataset.repo_id={repos[0]}"]
         if dataset_revision:
             data_args.append(f"--dataset.revision={dataset_revision}")
@@ -175,7 +216,7 @@ def train(
             f"--steps={steps}",
             f"--batch_size={batch_size}",
             f"--save_freq={save_freq}",
-            "--log_freq=100",
+            f"--log_freq={log_freq}",
             "--num_workers=6",
             "--policy.device=cuda",
             "--policy.push_to_hub=false",
@@ -241,6 +282,7 @@ def main(
     steps: int = 30000,
     batch_size: int = 32,
     save_freq: int = 2000,
+    log_freq: int = 100,
     lr: float | None = None,
     norm: str = "quantiles",
     freeze_vision_encoder: bool = False,
@@ -248,12 +290,15 @@ def main(
     scheduler_warmup_steps: int | None = None,
     scheduler_decay_steps: int | None = None,
     dataset_revision: str | None = None,
+    public_tasks_only: bool = False,
 ) -> None:
     if norm not in ("quantiles", "meanstd"):
         raise SystemExit("--norm must be quantiles or meanstd")
     if bool(dataset_root) == bool(datasets):
         raise SystemExit("provide exactly one of --datasets or --dataset-root")
     save_freq = min(save_freq, steps)
+    if log_freq < 1:
+        raise SystemExit("--log-freq must be positive")
     print(
         train.remote(
             datasets,
@@ -262,6 +307,7 @@ def main(
             steps,
             batch_size,
             save_freq,
+            log_freq,
             lr,
             norm,
             freeze_vision_encoder,
@@ -269,6 +315,7 @@ def main(
             scheduler_warmup_steps,
             scheduler_decay_steps,
             dataset_revision,
+            public_tasks_only,
             GPU_COUNT,
         )
     )
