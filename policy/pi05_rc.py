@@ -109,7 +109,8 @@ class Policy(_Base):
         if isinstance(a, dict):
             a = a["action"]
         a = torch.as_tensor(a).detach().float().cpu().numpy()
-        a = a.reshape(-1, a.shape[-1])[:CHUNK]
+        # A checkpoint without a 7-dim action feature (stock pi05_base) returns all 32 padded dims.
+        a = a.reshape(-1, a.shape[-1])[:CHUNK, :7]
         if a.shape[1] != 7 or not np.isfinite(a).all():
             raise ValueError(f"expected finite (N, 7) actions, got {a.shape}")
         actions, self._target = chunk_to_deltas(a.astype(np.float64), self._target)
