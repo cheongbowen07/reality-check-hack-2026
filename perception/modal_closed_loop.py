@@ -90,6 +90,15 @@ def run_debug(task: str, seed: int, profile: str, oracle: bool, perception: str,
     return "\n".join(lines[-40:])
 
 
+@app.function(cpu=8.0, memory=12288, timeout=60 * 60, volumes={str(DATA): volume})
+def run_module(module: str, args: list[str]) -> str:
+    """Run `python -m <module> <args>` in this image (engine + policy + perception); {VOL} in args -> /vol."""
+    args = [x.replace("{VOL}", str(DATA)) for x in args]
+    res = subprocess.run([sys.executable, "-m", module, *args], cwd="/root", capture_output=True, text=True)
+    lines = [ln for ln in (res.stdout + res.stderr).splitlines() if "Warning" not in ln and "warn(" not in ln]
+    return "\n".join(lines[-60:])
+
+
 @app.function(cpu=1.0, memory=2048, timeout=600, volumes={str(DATA): volume})
 def save(name: str, lines: list[str]) -> None:
     (DATA / "eval").mkdir(exist_ok=True)
@@ -100,9 +109,14 @@ def save(name: str, lines: list[str]) -> None:
 @app.local_entrypoint()
 def main(tasks: str = "bolt_to_tray,bolt_and_nut_to_fixture", seeds: str = "7000-7007",
          perception: str = "export/kp-r34", profiles: str = "public", room: str = "", name: str = "cl",
-         containers: int = 30, oracle: bool = False, debug: str = "", every: int = 4) -> None:
+         containers: int = 30, oracle: bool = False, debug: str = "", every: int = 4, module: str = "",
+         margs: str = "") -> None:
     import collections
     import json
+
+    if module:  # run any module in the image, e.g. --module perception.bias_check --margs "--perception {VOL}/export/x"
+        print(run_module.remote(module, margs.split()))
+        return
 
     if debug:  # "task:seed:profile,..." -> per-step traces + frames on rc-perception:debug/<name>/
         jobs = [(t, int(sd), pr, oracle, perception, name, every) for t, sd, pr in (x.split(":") for x in debug.split(","))]

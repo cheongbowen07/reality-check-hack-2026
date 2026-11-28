@@ -148,6 +148,244 @@ def check(perception: str, episodes: int, name: str) -> str:
     return txt
 
 
+@app.function(cpu=8.0, memory=32768, timeout=2 * 60 * 60, volumes={str(DATA): volume})
+def grasp_check(perception: str, episodes: int, name: str) -> str:
+    """Ground truth from the robot itself: in each real episode, the TCP (FK of the recorded joints) at the moment
+    the gripper closes on the part is where that part was. Compare it with the step-0 estimate (real mode and
+    sim mode), and check the real-vs-sim gate on step-0 and mid-episode HOME-like frames."""
+    import math
+
+    import numpy as np
+
+    sys.path.insert(0, "/root")
+    from lerobot.datasets import LeRobotDataset
+
+    from policy.perception import geometry as G
+    from policy.perception import load_estimator
+
+    est = load_estimator(DATA / perception, device="cpu")
+    ds = LeRobotDataset("w3joe/reality-check-dataset", revision="v3.0", video_backend="pyav")
+    eps = ds.meta.episodes
+    n = min(episodes, len(eps))
+    lines, rows = [], []
+    gate_frames = {"step0": [0, 0], "mid": [0, 0]}
+
+    def frame(idx):
+        item = ds[idx]
+        imgs = {c: (item[f"observation.images.{c}"].permute(1, 2, 0).numpy() * 255).clip(0, 255).astype(np.uint8)
+                for c in ("wrist", "left", "right")}
+        return item, imgs
+
+    for e in range(0, len(eps), max(1, len(eps) // n))[:n]:
+        a, b = int(eps[e]["dataset_from_index"]), int(eps[e]["dataset_to_index"])
+        st_all = np.stack([ds.hf_dataset[i]["observation.state"] for i in range(a, b)]) if hasattr(ds, "hf_dataset") else None
+        acts = np.stack([ds.hf_dataset[i]["action"] for i in range(a, b)])
+        grip_cmd = acts[:, 6]
+        # first close: the command drops below half after being open for a while
+        close = next((i for i in range(5, len(grip_cmd)) if grip_cmd[i] < 0.5 <= grip_cmd[i - 1]), None)
+        item0, imgs0 = frame(a)
+        q0 = item0["observation.state"][:6].numpy().astype(float)
+        est._mode_episode = None
+        sc_real = est.estimate(imgs0, {"joint_pos": q0}, {"episode_id": f"real-{e}"})
+        probs = dict(est.last_real_probs)
+        gate_frames["step0"][0] += int(est.real_mode); gate_frames["step0"][1] += 1
+        # sim-mode estimate of the same frame (what the policy would do without the gate)
+        saved, est.real_mode, est._mode_episode = est.real_mode, False, "probe"
+        sc_sim = est.estimate(imgs0, {"joint_pos": q0})
+        est.real_mode, est._mode_episode = saved, None
+        task = item0.get("task", "")
+        if close is None or st_all is None:
+            lines.append(f"ep {e}: no gripper close found | {task!r}")
+            continue
+        qg = st_all[close + 3][:6].astype(float)  # a few steps after the close command: fingers on the part
+        tcp, R = est.kin.tcp(qg)
+        gt = tcp[:2]
+        def near(sc):
+            if not sc.parts:
+                return None, None
+            p = min(sc.parts, key=lambda p: np.linalg.norm(p.position[:2] - gt))
+            return p, 1000 * float(np.linalg.norm(p.position[:2] - gt))
+        pr, dr = near(sc_real)
+        ps, ds_ = near(sc_sim)
+        rows.append((dr, ds_))
+        lines.append(f"ep {e:3d} close@{close} tcp_xy ({gt[0]:.3f},{gt[1]:.3f}) z {tcp[2]:.3f} | REAL mode={int(saved)} "
+                     f"p={ {k: round(v, 2) for k, v in probs.items()} } nearest {pr.part_id if pr else None} "
+                     f"{'+'.join(pr.views) if pr else ''} d={dr if dr is None else round(dr)}mm | SIM nearest "
+                     f"{ps.part_id if ps else None} d={ds_ if ds_ is None else round(ds_)}mm | {task!r}")
+        # mid-episode frames where the arm is back near HOME (re-plan looks): gate check
+        for i in range(a + 20, b, 40):
+            q = np.array(ds.hf_dataset[i]["observation.state"][:6], float)
+            if np.abs(q - np.array(G.HOME_Q)).max() < 0.05:
+                _, imgs = frame(i)
+                est._mode_episode = None
+                est.estimate(imgs, {"joint_pos": q}, {"episode_id": f"mid-{e}-{i}"})
+                gate_frames["mid"][0] += int(est.real_mode); gate_frames["mid"][1] += 1
+    dr = np.array([r[0] for r in rows if r[0] is not None]); dsm = np.array([r[1] for r in rows if r[1] is not None])
+    lines.append(f"REAL-mode nearest part to the grasp TCP: n={len(dr)} median {np.median(dr):.0f} mm, p75 "
+                 f"{np.percentile(dr, 75):.0f}, max {dr.max():.0f}; SIM-mode: median {np.median(dsm):.0f} mm, max {dsm.max():.0f}")
+    lines.append(f"gate fired: step0 {gate_frames['step0'][0]}/{gate_frames['step0'][1]}, mid-episode HOME frames "
+                 f"{gate_frames['mid'][0]}/{gate_frames['mid'][1]}")
+    txt = "\n".join(lines)
+    (DATA / "real_check").mkdir(exist_ok=True)
+    (DATA / "real_check" / f"grasp_{name}.txt").write_text(txt)
+    volume.commit()
+    return txt
+
+
+@app.function(cpu=8.0, memory=32768, timeout=2 * 60 * 60, volumes={str(DATA): volume})
+def calib_check(perception: str, episodes: int) -> str:
+    """Real frames: native frame size; per side camera, the detected fixture keypoints against the NOMINAL fixture
+    projected with the NOMINAL (cell.json) camera; then a per-camera fit of 6-DoF + focal scale to the keypoints."""
+    import math
+
+    import numpy as np
+    from scipy.optimize import least_squares
+
+    sys.path.insert(0, "/root")
+    from lerobot.datasets import LeRobotDataset
+
+    from policy.perception import geometry as G
+    from policy.perception import load_estimator
+    from policy.perception.estimator import SIDE_NOMINAL, _rodrigues
+
+    est = load_estimator(DATA / perception, device="cpu")
+    ds = LeRobotDataset("w3joe/reality-check-dataset", revision="v3.0", video_backend="pyav")
+    eps = ds.meta.episodes
+    shapes = set()
+    kp_nom = G.fixture_keypoints_world(G.FIXTURE_NOMINAL)
+    per_cam = {"left": [], "right": []}
+    fits = {"left": [], "right": []}
+    for e in range(0, len(eps), max(1, len(eps) // episodes))[:episodes]:
+        item = ds[int(eps[e]["dataset_from_index"])]
+        for cam in ("left", "right"):
+            t = item[f"observation.images.{cam}"]
+            shapes.add(tuple(t.shape))
+            img = (t.permute(1, 2, 0).numpy() * 255).clip(0, 255).astype(np.uint8)
+            hm, reg = est._infer([img])
+            c = est.cameras(np.array(G.HOME_Q))[cam]
+            fix, _ = est._decode(hm[0], reg[0], c)
+            uv_nom, _ = G.project(kp_nom, c.pos, c.R, c.fovy)
+            res = [(k, uv - uv_nom[k], s) for k, uv, s in fix]
+            per_cam[cam] += [float(np.linalg.norm(r)) for _, r, _ in res]
+            if len(fix) >= 6:
+                pos0, R0 = SIDE_NOMINAL[cam]
+
+                def resid(p, fix=fix, pos0=pos0, R0=R0):
+                    pos, R = pos0 + p[:3], R0 @ _rodrigues(p[3:6])
+                    fovy = math.degrees(2 * math.atan(math.tan(math.radians(G.SIDE_FOVY) / 2) / p[6]))
+                    out = []
+                    for k, uv, s in fix:
+                        pr, _ = G.project(kp_nom[k:k + 1], pos, R, fovy)
+                        out.extend(((pr[0] - uv) * math.sqrt(s)).tolist())
+                    return np.array(out + [p[6] * 0.0])
+
+                sol = least_squares(resid, np.r_[np.zeros(6), 1.0], loss="soft_l1", f_scale=2.0)
+                p = sol.x
+                rms = float(np.sqrt(np.mean(sol.fun[:-1] ** 2)))
+                fits[cam].append((1000 * p[:3], np.degrees(p[3:6]), p[6], rms, len(fix)))
+    lines = [f"frame shapes seen: {sorted(shapes)}"]
+    for cam in ("left", "right"):
+        r = np.array(per_cam[cam])
+        lines.append(f"{cam}: detected fixture keypoints vs nominal fixture through nominal camera: n={len(r)} "
+                     f"median {np.median(r):.1f}px p90 {np.percentile(r, 90):.1f}px")
+        if fits[cam]:
+            dp = np.array([f[0] for f in fits[cam]]); dr = np.array([f[1] for f in fits[cam]])
+            sc = np.array([f[2] for f in fits[cam]]); rm = np.array([f[3] for f in fits[cam]])
+            lines.append(f"   fit 6-DoF + focal scale over {len(sc)} frames: dpos mm median {np.round(np.median(dp, 0), 1).tolist()} "
+                         f"drot deg median {np.round(np.median(dr, 0), 2).tolist()} focal scale median {np.median(sc):.3f} "
+                         f"(p10 {np.percentile(sc, 10):.3f}, p90 {np.percentile(sc, 90):.3f}) residual rms {np.median(rm):.1f}px")
+    return "\n".join(lines)
+
+
+@app.function(cpu=8.0, memory=32768, timeout=2 * 60 * 60, volumes={str(DATA): volume})
+def seat_labels(perception: str, episodes: int, tag: str, env_vars: dict | None = None) -> str:
+    """Real episodes labelled by the robot itself: the part is where the TCP was when the gripper closed, its size
+    is the seat (nominal fixture) the TCP was over when the gripper re-opened. Compares the real-mode step-0
+    estimate's part_id with that label, and counts extra (unlabelled) single-camera detections."""
+    import collections
+    import os
+
+    import numpy as np
+
+    sys.path.insert(0, "/root")
+    for k, v in (env_vars or {}).items():
+        os.environ[k] = str(v)
+    from lerobot.datasets import LeRobotDataset
+
+    from policy.perception import geometry as G
+    from policy.perception import load_estimator
+
+    est = load_estimator(DATA / perception, device="cpu")
+    ds = LeRobotDataset("w3joe/reality-check-dataset", revision="v3.0", video_backend="pyav")
+    eps = ds.meta.episodes
+    seats = G.seats_world(G.FIXTURE_NOMINAL)
+    seat_part = {sid: s["part"] for sid, s in seats.items() if "part" in s}
+    conf = collections.Counter()
+    lines, n_lab, n_ok, n_ghost, n_eps = [], 0, 0, 0, 0
+    offs = []
+    for e in range(0, len(eps), max(1, len(eps) // episodes))[:episodes]:
+        a, b = int(eps[e]["dataset_from_index"]), int(eps[e]["dataset_to_index"])
+        st_all = np.stack([np.asarray(ds.hf_dataset[i]["observation.state"], float) for i in range(a, b)])
+        acts = np.stack([np.asarray(ds.hf_dataset[i]["action"], float) for i in range(a, b)])
+        g = acts[:, 6]
+        close = next((i for i in range(5, len(g)) if g[i] < 0.5 <= g[i - 1]), None)
+        if close is None:
+            continue
+        rel = next((i for i in range(close + 5, len(g)) if g[i] >= 0.5 > g[i - 1]), None)
+        grasp_xy = est.kin.tcp(st_all[min(close + 3, len(g) - 1)][:6])[0][:2]
+        label = None
+        if rel is not None:
+            rxy = est.kin.tcp(st_all[rel][:6])[0][:2]
+            sid, d = min(((sid, float(np.hypot(*(np.array(s["xy"]) - rxy)))) for sid, s in seats.items()
+                          if sid != "tray"), key=lambda t: t[1])
+            if d < 0.03:
+                label = seat_part.get(sid)
+        item = ds[a]
+        imgs = {c: (item[f"observation.images.{c}"].permute(1, 2, 0).numpy() * 255).clip(0, 255).astype(np.uint8)
+                for c in ("wrist", "left", "right")}
+        est._mode_episode = None
+        sc = est.estimate(imgs, {"joint_pos": st_all[0][:6]}, {"episode_id": f"lab-{e}"})
+        n_eps += 1
+        allp = sorted(sc.parts, key=lambda p: np.linalg.norm(p.position[:2] - grasp_xy))
+        if allp:
+            off = allp[0].position[:2] - grasp_xy
+            offs.append(off)
+        near = [p for p in sc.parts if np.linalg.norm(p.position[:2] - grasp_xy) < 0.06]
+        pred = max(near, key=lambda p: p.confidence) if near else None
+        ghosts = [p for p in sc.parts if p is not pred and all(np.linalg.norm(p.position[:2] - q.position[:2]) > 0.06 for q in near)]
+        n_ghost += int(len(ghosts) > 0)
+        if label is not None:
+            n_lab += 1
+            ok = pred is not None and pred.part_id == label
+            n_ok += int(ok)
+            conf[(label, pred.part_id if pred else None)] += 1
+        lines.append(f"ep {e:3d} real={int(est.real_mode)} label {label} pred {pred.part_id if pred else None} "
+                     f"({pred.confidence:.2f} {'+'.join(pred.views)} {pred.state})" if pred else
+                     f"ep {e:3d} real={int(est.real_mode)} label {label} pred None")
+        if ghosts:
+            lines[-1] += " | extra: " + ", ".join(f"{p.part_id}({p.confidence:.2f},{'+'.join(p.views)})" for p in ghosts)
+    o = np.array(offs)
+    if len(o):
+        lines.append(f"[{tag}] nearest estimate minus grasp TCP (xy, mm): median {np.round(1000 * np.median(o, 0), 1).tolist()} "
+                     f"MAD {np.round(1000 * np.median(np.abs(o - np.median(o, 0)), 0), 1).tolist()} |d| median "
+                     f"{1000 * np.median(np.linalg.norm(o, axis=1)):.0f} mm; after removing the median offset |d| median "
+                     f"{1000 * np.median(np.linalg.norm(o - np.median(o, 0), axis=1)):.0f} mm")
+    lines.append(f"[{tag}] size accuracy on seat-labelled episodes: {n_ok}/{n_lab}; episodes with extra detections: "
+                 f"{n_ghost}/{n_eps}; confusion (label, pred): {dict(conf)}")
+    return "\n".join(lines)
+
+
 @app.local_entrypoint()
-def main(perception: str = "export/kp-r34", episodes: int = 30, name: str = "r34") -> None:
+def main(perception: str = "export/kp-r34", episodes: int = 30, name: str = "r34", grasp: bool = False,
+         calib: bool = False, labels: bool = False, env: str = "") -> None:
+    if labels:
+        ev = dict(kv.split("=", 1) for kv in env.split(",") if kv)
+        print(seat_labels.remote(perception, episodes, name, ev))
+        return
+    if calib:
+        print(calib_check.remote(perception, episodes))
+        return
+    if grasp:
+        print(grasp_check.remote(perception, episodes, name))
+        return
     print(check.remote(perception, episodes, name))

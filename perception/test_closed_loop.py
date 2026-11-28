@@ -66,6 +66,8 @@ class Recorder:
         self.snapshots: list[dict] = []
         self.calls = collections.Counter()
         self.notes: list[str] = []
+        self.looks: list[dict] = []
+        self.last_push = None
 
     def estimate(self, images, proprio, obs=None):
         self.calls["estimate"] += 1
@@ -113,6 +115,13 @@ class Recorder:
             k = self.calls["refine_part"]
             Image.fromarray(imgs["wrist"]).save(os.path.join(os.environ["RC_PERC_SAVE_DIR"],
                                                              f"refine_{part_id}_{k}_{'none' if r is None else 'ok'}.jpg"))
+        look = kw.get("max_dist", 0.04) >= 0.08  # the planner's wrist look after a topple / push
+        if look:
+            after_push = self.last_push == part_id
+            self.looks.append({"part_id": part_id, "after_push": after_push, "prior_mm": round(prior_err, 1),
+                               "refined_mm": (round(1000 * float(np.linalg.norm(gt[:2] - r[0][:2])), 1)
+                                              if (r is not None and gt is not None) else None)})
+            self.last_push = None
         if r is None:
             self.calls["refine_part_none"] += 1
             _, dets, cam = self.est.observe_wrist(imgs["wrist"], proprio["joint_pos"])
@@ -214,7 +223,17 @@ def run_episode(env, policy, task_id: str, seed: int, options: dict, max_steps: 
                 break
         if done:
             break
-    return {"first_goals": first_goals, "task": task_id, "seed": seed, "success": success, "score": round(score, 2), "steps": step,
+    goals_q = []
+    ev = env.last_eval
+    if ev is not None:
+        for g in ev.goals:
+            seat = env.seats.get(g.goal.seat) if g.goal.seat else None
+            goals_q.append({"part_id": env._parts[g.goal.part].part.part_id, "seat": g.goal.seat or f"on:{g.goal.on}",
+                            "kind": seat.kind if seat is not None else "on", "met": bool(g.met),
+                            "quality": round(float(g.quality), 4), "limit": g.quality_limit})
+    hold_q = {"hold_quality": round(float(getattr(env, "hold_quality", 0.0)), 4),
+              "hold_limit": getattr(env, "hold_quality_limit", None)}
+    return {"goals_q": goals_q, **hold_q, "first_goals": first_goals, "task": task_id, "seed": seed, "success": success, "score": round(score, 2), "steps": step,
             "policy_s": round(t_policy, 2), "reason": policy.expert.reason, "instruction": env.episode.instruction,
             "room": env.episode.room_option or env.episode.room}
 
@@ -262,6 +281,19 @@ def main() -> None:
             rec = Recorder(est, env)
             pol.estimator = rec
         pol.load()
+        exp = getattr(pol, "expert", None)
+        if exp is not None and hasattr(exp, "_push_over"):
+            orig_push = exp._push_over
+
+            def counted_push(name, plan, _orig=orig_push, _rec=rec, _pol=pol):
+                _rec.calls["push_over"] += 1
+                try:
+                    _rec.last_push = _pol.world._parts[name].part.part_id
+                except Exception:
+                    _rec.last_push = None
+                yield from _orig(name, plan)
+
+            exp._push_over = counted_push
         results = []
         for s in parse_seeds(args.seeds):
             rec.reset()
@@ -271,6 +303,7 @@ def main() -> None:
             r["step0"] = {k: rec.step0[k] for k in ("fix_mm", "fix_deg", "n_est")} if rec.step0 else None
             r["calls"] = dict(rec.calls)
             r["notes"] = rec.notes[:12]
+            r["looks"] = rec.looks
             results.append(r)
             print("EPISODE " + json.dumps(r, default=str), flush=True)
         ok = [r for r in results if r["success"]]

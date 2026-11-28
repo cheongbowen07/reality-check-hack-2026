@@ -172,8 +172,62 @@ def sample_hover(env, ik, rng: np.random.Generator, targets) -> np.ndarray | Non
     return None
 
 
+SCATTER = False  # --scatter: parts anywhere on the reachable table (incl. the +y side the real demos use)
+SCATTER_X, SCATTER_Y, SCATTER_REACH = (0.42, 0.95), (-0.50, 0.34), 1.0
+
+
+def scatter_parts(env, rng: np.random.Generator) -> None:
+    """Every part in play to a random free spot on the table, in its start pose kind (a leaning bolt becomes
+    lying or standing), then 40 physics steps to settle. The task pads only cover the -y side of the fixture,
+    and the size classifier was unreliable elsewhere (real demos put parts at y > 0)."""
+    from rc_engine.tasks.tabletop import _yaw_quat
+
+    names = parts_in_play(env)
+    placed: list[tuple[np.ndarray, float]] = []
+    fp = env.fixture_pose
+    for name in names:
+        tp = env._parts[name]
+        part = tp.part
+        pos, rot = env.part_pose(name)
+        from policy.perception.geometry import part_state
+        st = part_state(part.part_id, rot)
+        if part.shape == "bolt":
+            pose = "standing" if (st == 1 or (st == 2 and rng.random() < 0.5)) else "lying"
+        elif part.shape == "nut":
+            pose = "on_edge" if st == 1 else "lying"
+        else:
+            pose = "lying"
+        r = part.footprint
+        for _ in range(60):
+            xy = np.array([rng.uniform(*SCATTER_X), rng.uniform(*SCATTER_Y)])
+            if math.hypot(*xy) > SCATTER_REACH - r or fp.distance(xy) < r + 0.02:
+                continue
+            if any(np.linalg.norm(xy - q) < r + rq + 0.012 for q, rq in placed):
+                continue
+            break
+        else:
+            continue
+        yaw = float(rng.uniform(-math.pi, math.pi))
+        try:
+            start = env._start(tp, pose, xy, yaw, fp)
+        except Exception:
+            continue
+        env._set_part(env.data, name, start.pos, start.quat)
+        placed.append((xy, r))
+    mujoco.mj_forward(env.model, env.data)
+    for _ in range(40):
+        mujoco.mj_step(env.model, env.data)
+    mujoco.mj_forward(env.model, env.data)
+
+
+SEAT_JITTER = False  # --seat-jitter: seated parts off their exact goal pose (as a real placement lands)
+
+
 def seat_goal_parts(env, rng: np.random.Generator) -> None:
-    """Teleport a random subset of goal parts into their goal poses (no physics)."""
+    """Teleport a random subset of goal parts into their goal poses (no physics). With SEAT_JITTER, a washer
+    over a hole lands up to 12 mm off the bore centre at any yaw, tray parts anywhere in their slot area, and
+    bolts / nuts in their seats within about a millimetre: otherwise every seated washer the net ever saw was
+    exactly centred, and it learned to pull off-centre washers toward the bore (25% of the offset)."""
     goals = list(env.task.goals)
     if not goals:
         return
@@ -185,6 +239,21 @@ def seat_goal_parts(env, rng: np.random.Generator) -> None:
             pos, quat = env.seated_pose(g, *slots.get(g.part, (0, 1)))
         except Exception:
             continue
+        if SEAT_JITTER:
+            part = env._parts[g.part].part
+            seat = env.seats.get(g.seat) if g.seat else None
+            pos = np.array(pos, float)
+            if seat is not None and seat.kind == "hole_vertical" and part.shape == "washer":
+                r, a = rng.uniform(0.0, 0.012), rng.uniform(-math.pi, math.pi)
+                pos[:2] += r * np.array([math.cos(a), math.sin(a)])
+                yaw = rng.uniform(-math.pi, math.pi)
+                quat = np.array([math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)])
+            elif seat is not None and seat.kind == "tray":
+                c, s_ = math.cos(seat.yaw), math.sin(seat.yaw)
+                du, dv = rng.uniform(-0.25, 0.25) * seat.half[0], rng.uniform(-0.15, 0.15) * seat.half[1]
+                pos[:2] += np.array([c * du - s_ * dv, s_ * du + c * dv])
+            elif seat is not None:
+                pos[:2] += np.clip(rng.normal(0.0, 0.0008, 2), -0.0015, 0.0015)
         env._set_part(env.data, g.part, pos, quat)
     mujoco.mj_forward(env.model, env.data)
 
@@ -206,6 +275,8 @@ def gen_scene(env, task_id: str, seed: int, variation_name: str, room: str | Non
     options = {"profile": "eval"} if variation_name == "wide" else {"profile": "public", "room": room}
     env.reset(seed, options)
     mujoco.mj_forward(env.model, env.data)
+    if SCATTER and rng.random() < 0.85:
+        scatter_parts(env, rng)
     ik = get_ik(env)
     parts0 = part_labels(env)
     fp = env.fixture_pose
@@ -219,6 +290,10 @@ def gen_scene(env, task_id: str, seed: int, variation_name: str, room: str | Non
     seated = rng.random() < p_seated
     if seated:
         seat_goal_parts(env, rng)
+        if SEAT_JITTER:  # the same placed scene from HOME, all three cameras (a re-plan look)
+            for v in home_views(env, "home_mid"):
+                v["step"] = -1
+                scene["views"].append(v)
     parts_h = part_labels(env) if seated else parts0
     targets = hover_targets(env, rng)
     qpos0 = env.data.qpos.copy()
@@ -407,9 +482,14 @@ def main(argv=None) -> None:
     p.add_argument("--log-prefix", default="")
     p.add_argument("--expert-views", type=int, default=0, help="run the scripted expert, sample this many wrist views")
     p.add_argument("--profile-dir", default=None, help="folder holding profiles/eval.json (default perception/)")
+    p.add_argument("--seat-jitter", action="store_true", help="seated parts off their exact goal pose")
+    p.add_argument("--scatter", action="store_true", help="parts anywhere on the reachable table")
     p.add_argument("--home-views", type=int, default=0,
                    help="with the expert: up to this many mid-episode HOME looks (3 cameras each), the last at the end")
     a = p.parse_args(argv)
+    global SEAT_JITTER, SCATTER
+    SEAT_JITTER = a.seat_jitter
+    SCATTER = a.scatter
     seeds = list(range(a.seed_start, a.seed_start + a.seeds))
     generate(a.task, seeds, a.out, a.n_hover, a.p_seated, a.p_wide, a.overlay_dir, a.log_prefix, a.expert_views,
              a.profile_dir, a.home_views)
