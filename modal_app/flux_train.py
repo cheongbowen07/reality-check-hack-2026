@@ -222,7 +222,7 @@ def _licence_files(dest: Path) -> None:
     lic = (WEIGHTS / "LICENSE.md").read_text()
     (dest / "LICENSE.md").write_text(lic)
     m = re.search(r"(This FLUX Model is licensed by Black Forest Labs Inc\..*?)(?:\n\s*\n|$)", lic, re.S)
-    notice = m.group(1).strip() if m else ("This FLUX Model is licensed by Black Forest Labs Inc. under the FLUX "
+    notice = m.group(1).strip().rstrip("\u201d\"") if m else ("This FLUX Model is licensed by Black Forest Labs Inc. under the FLUX "
                                            "Kommunity License. Copyright Black Forest Labs Inc.")
     (dest / "NOTICE.md").write_text(
         notice + "\n\nModified: the policy/ weights are a fine-tune of black-forest-labs/flux-3-action-base "
