@@ -18,7 +18,6 @@ from __future__ import annotations
 import base64
 import io
 import os
-import re
 from pathlib import Path
 from typing import Any
 
@@ -42,27 +41,6 @@ def decode_jpeg(payload: str) -> np.ndarray:
 
 def part_size(part_id: str) -> int:
     return int(part_id.split("_m")[1].split("x")[0])
-
-
-_ORDER_WORDS = re.compile(r"\b(then|first|before|after|afterwards|finally|followed|next|last|order|"
-                          r"start|begin|finish|ending|second|third|largest to|smallest to|descending|ascending)\b")
-
-
-def _bolts_first(goals, world, instruction: str):
-    """When the instruction sets no order, put bolts into holes before the other placements. A bolt is
-    pressed upright after it drops into its hole, and that press only counts if it happens before the
-    task's 6-step success hold, i.e. before the last placement. Washers a bolt goes through stay first."""
-    if _ORDER_WORDS.search(instruction.lower()):
-        return goals
-    def key(g):
-        part = world._parts.get(g.part)
-        shape = getattr(getattr(part, "part", None), "shape", "")
-        if any(o.on == g.part for o in goals):
-            return 0  # something rests on it (a washer under a bolt): first
-        if shape == "bolt" and g.seat.startswith("bore"):
-            return 1
-        return 2
-    return sorted(goals, key=key)
 
 
 class RCScriptedPolicy(Policy):
@@ -149,8 +127,9 @@ class RCScriptedPolicy(Policy):
                 return abs(u) < seat.half[0] and abs(v) < seat.half[1] and pos[2] < seat.top_z + 0.05
             if seat.kind == "hole_vertical":
                 if part.shape == "washer":
-                    # engine tolerance is 5 mm; perception reads seated washers ~25% toward the bore, so retry past 3 mm
-                    return d < 0.003 and abs(pos[2] - (seat.top_z + 0.5 * part.thickness)) < 0.01
+                    # back at f37aca4's 6 mm (3 mm could re-pick a correctly seated washer read just over 3 mm, even
+                    # with a bolt already through it; it did not rescue the 7 mm misses it was meant for)
+                    return d < 0.006 and abs(pos[2] - (seat.top_z + 0.5 * part.thickness)) < 0.01
                 return d < 0.005 and R[2, 0] > 0.9
             if seat.kind == "hex_pocket":
                 return d < 0.005 and abs(R[2, 2]) > 0.9 and pos[2] < seat.top_z + 0.01
