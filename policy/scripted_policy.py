@@ -64,7 +64,7 @@ class RCScriptedPolicy(Policy):
         from policy.safety import SafetyLimits
         self.safety = SafetyLimits()  # last line of defence against protective stops (SAFETY.md)
         self.expert = Expert(self.world, vary=False, speed=float(os.environ.get("RC_SPEED", "1.0")),
-                             fast=os.environ.get("RC_FAST", "0") == "1")
+                             fast=os.environ.get("RC_FAST", "1") == "1")  # fast transits on by default
         self.chunk = max(1, min(16, CHUNK))
         self._episode: Any = None
         self._last_obs: dict | None = None

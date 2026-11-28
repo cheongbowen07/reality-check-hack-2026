@@ -49,22 +49,34 @@ _SIZE_WORDS = {
     "smaller": "min", "smallest": "min", "shorter": "min", "shortest": "min", "thinner": "min",
     "larger": "max", "largest": "max", "bigger": "max", "biggest": "max", "longer": "max", "longest": "max",
     "wider": "max", "widest": "max", "thicker": "max",
+    "small": "min", "little": "min", "lesser": "min", "tiny": "min", "large": "max", "big": "max",
     "medium-sized": "mid", "middle-sized": "mid", "medium": "mid", "middle": "mid", "mid-sized": "mid",
 }
-_QUANT = r"(?:both|all three|all two|all|each|every|the two|the three|the|a|one)"
-_ADJ = r"(?:(?:" + "|".join(sorted(map(re.escape, _SIZE_WORDS), key=len, reverse=True)) + r"|m\d\d|other|remaining)\s+)?"
+_QUANT = (r"(?:both|all three|all two|all of the|all the|all|each of the|each|every one of the|every|the two|the three|"
+          r"the|a|one|whichever|any)")
+_GENERIC = ("part", "piece", "item")  # "both parts", "all the parts": every main part, whatever its kind
+_ADJ = r"(?:(?:" + "|".join(sorted(map(re.escape, _SIZE_WORDS), key=len, reverse=True)) + r"|m\d\d|other|remaining|next)\s+)?"
 _PART_RE = re.compile(
-    r"\b(?P<q>" + _QUANT + r")\s+" + r"(?P<adj>" + _ADJ + r")"
-    r"(?P<of>of the (?:two|three)\s+)?(?:(?P<adj2>" + _ADJ + r"))?"
-    r"(?P<kind>bolt|nut|washer)(?P<pl>s)?\b"
-    r"(?P<pos>\s+(?:nearer|nearest|closer to|closest to|next to)\s+the\s+tray)?")
-_SEAT_RE = re.compile(r"\b(?P<seat>tray|bin|holes?|bores?|openings?|sockets?|pockets?|recess(?:es)?|slots?)\b")
+    r"(?:\b(?P<q>" + _QUANT + r")\s+)?" + r"(?P<adj>" + _ADJ + r")"
+    r"(?P<of>of the (?:(?:two|three)\s+)?)?(?:(?P<adj2>" + _ADJ + r"))?"
+    r"(?P<kind>bolt|nut|washer|part|piece|item)(?P<pl>s)?\b"
+    r"(?P<pos>\s+(?:(?:that|which)\s+)?(?:(?:is|sits|lies|stands)\s+)?"
+    r"(?P<dir>nearer|nearest|closer|closest|next|farther|farthest|further|furthest)\s+(?:away\s+)?(?:to\s+|from\s+)?the\s+"
+    r"(?P<ref>tray|robot))?")
+_SEAT_RE = re.compile(r"\b(?P<seat>tray|bin|containers?|holes?|bores?|openings?|sockets?|pockets?|cavit(?:y|ies)|"
+                      r"recess(?:es)?|slots?)\b")
+# "its matching place", "where it fits": the seat that fits the part, whichever kind of seat that is
+_MATCH_SEAT = (r"(?:(?:matching|own|right|proper|correct|respective) (?:seats?|places?|spots?)|"
+               r"(?:places?|spots?|seats?) (?:that|which) (?:match(?:es)?|fit(?:s)?|suit(?:s)?)(?: its size| their size)?|"
+               r"where (?:it|they) (?:fits?|belongs?|belong|go(?:es)?))")
 
 
 def _norm(text: str) -> str:
     t = " " + text.lower().replace("’", "'").replace("-", "-") + " "
     t = re.sub(r"\s+", " ", t)
-    return t
+    t = re.sub(r"\b(medium|middle|mid) sized\b", r"\1-sized", t)
+    t = re.sub(r"\bscrew(s?)\b", r"bolt\1", t)
+    return re.sub(r"\bhex(?:agonal)? (nut|bolt)", r"\1", t)
 
 
 def _special_seats(t: str) -> tuple[str, list[_Mention]]:
@@ -73,12 +85,19 @@ def _special_seats(t: str) -> tuple[str, list[_Mention]]:
     embedded part words as parts to move."""
     out: list[_Mention] = []
 
-    def sub(pattern: str, kind: str, data: dict, text: str) -> str:
+    def sub(pattern: str, kind: str, data, text: str) -> str:
         def repl(m: re.Match) -> str:
             token = f" §{len(out)}§ "
-            out.append(_Mention(-1, "seat", kind, dict(data)))
+            out.append(_Mention(-1, "seat", kind, dict(data(m) if callable(data) else data)))
             return token
         return re.sub(pattern, repl, text)
+
+    # "over the M30 hole" / "the 35 mm hole" / "the hole sized for the M30 bolt": the hole by its metric size.
+    mm = {"20": 16, "28": 24, "35": 30}
+    t = sub(r"\b(?:over|on top of|across|onto|on|above)\s+the (?:m(\d\d)|(20|28|35) ?mm) hole(?: on the fixture)?",
+            "washer_hole", lambda m: {"hole": int(m.group(1)) if m.group(1) else mm[m.group(2)]}, t)
+    t = sub(r"\b(?:over|on top of|across|onto|on|above)\s+the hole (?:sized |made )?(?:for|that fits|that takes|matching) "
+            r"the m(\d\d) bolt", "washer_hole", lambda m: {"hole": int(m.group(1))}, t)
 
     # "cover <hole> with the washer" -> "put the washer over <hole>"
     t = re.sub(r"\bcover (the [^,.]*?holes?(?: on the fixture)?) with the washer", r"put the washer over \1", t)
@@ -93,14 +112,78 @@ def _special_seats(t: str) -> tuple[str, list[_Mention]]:
     standing = (r"(?:the (?:standing|upright) bolt(?:'s shank)?|the bolt (?:that is )?standing(?: on its head)?|"
                 r"the bolt(?:'s shank)? standing on its head)(?:,? around its shank)?")
     t = sub(r"\b(?:over|onto|on|around|down)\s+" + standing, "washer_on_bolt", {}, t)
-    t = sub(r"\b(?:over|onto|on to|around|down over)\s+the\s+(?:upright\s+|standing\s+)?bolt(?:'s shank)?\b(?!'s)",
+    t = sub(r"\b" + _MATCH_SEAT + r"\b", "match", {}, t)
+    # "onto the larger bolt", "over the bolt nearer the tray": the bolt is picked like any other part mention
+    t = sub(r"\b(?:over|onto|on to|on|around|down over|down)\s+(?P<np>the (?:(?:" + "|".join(_SIZE_WORDS) + r"|m\d\d)\s+)?bolt"
+            r"(?:\s+(?:(?:that|which)\s+)?(?:(?:is|sits|lies)\s+)?(?:nearer|nearest|closer|closest|farther|farthest|further|"
+            r"furthest)\s+(?:away\s+)?(?:to\s+|from\s+)?the\s+(?:tray|robot))?)(?!'s)", "washer_on_bolt",
+            lambda m: {"np": m.group("np")}, t)
+    t = sub(r"\b(?:over|onto|on to|on|around|down over|down)\s+the\s+(?:upright\s+|standing\s+)?bolt(?:'s shank)?\b(?!'s)",
             "washer_on_bolt", {}, t)
-    t = sub(r"\b(?:through (?:the washer|it)|so (?:that )?its head rests on the washer|onto the washer|on the washer)\b",
+    t = sub(r"\b(?:onto|on to|on|over) (?:it|top of it)\b", "washer_on_bolt", {}, t)  # "stand the bolt ..., put the washer on it"
+    t = sub(r"\b(?:through (?:the washer|it|its (?:centre|center|middle|hole))|so (?:that )?its head rests on the washer|onto the washer|on the washer)\b",
             "through_washer", {}, t)
     return t, out
 
 
-def _mentions(text: str) -> list[_Mention]:
+_NEG_TAIL = re.compile(
+    r"\b(?:do not|don't|never|avoid|ignore|leave(?! (?:it|them|that|this)\b)|leaving|without|keep(?:ing)? the|"
+    r"but not|except)\b[^.;]*")
+_NEG_CLAUSE = re.compile(r"[^.;]*\b(?:stays? put|stays? where|untouched|left alone|remains? (?:where|in place))\b[^.;]*")
+_OPPOSITE = {"larger": "smaller", "longer": "shorter", "bigger": "smaller", "wider": "narrower", "thicker": "thinner",
+             "smaller": "larger", "shorter": "longer", "thinner": "thicker"}
+
+
+_LIST_WORDS = "|".join(w for w, r in _SIZE_WORDS.items() if r != "mid")
+
+
+def _norm_sizes(t: str) -> str:
+    """"M24x70" -> "m24"; "the nut labelled M30" / "the bolt marked M24" / "the nut sized M30" -> "the m30 nut"."""
+    t = re.sub(r"\bm(\d\d)x\d+\b", r"m\1", t)
+    t = re.sub(r"\b(bolt|nut|washer)s? (?:with|of) the (" + "|".join(_SIZE_WORDS) + r") (?:size|diameter|length)\b",
+               r"\2 \1", t)
+    return re.sub(r"\b(bolt|nut|washer)s?\s+(?:that is |which is )?(?:labell?ed|marked|sized|stamped|numbered|called|named|rated)"
+                  r"\s+(m\d\d)\b", r"\2 \1", t)
+
+
+def _expand_lists(t: str) -> str:
+    """"the M16, M24 and M30 bolts" / "the smallest and the largest bolt(s)" -> one noun phrase per part."""
+    def sizes(m: re.Match) -> str:
+        return " and ".join(f"the {s} {m.group('k')}" for s in re.findall(r"m\d\d", m.group(0)))
+    t = re.sub(r"\b(?:m\d\d(?:x\d+)?)(?:,? (?:and )?m\d\d(?:x\d+)?)+\s+(?P<k>bolt|nut|washer)s\b", sizes, t)
+    return re.sub(r"\b(?:the )?(" + _LIST_WORDS + r") and (?:the )?(" + _LIST_WORDS + r") (bolt|nut|washer)s?\b",
+                  r"the \1 \3 and the \2 \3", t)
+
+
+_STAND = re.compile(r"\b(standing|stand|stands|upright|upend(?:ed)?|invert(?:ed)?|on its head|head down|on end|"
+                    r"vertical(?:ly)?)\b")
+_DESC = re.compile(r"\b(?:largest|biggest|longest|larger|bigger|longer) first\b|\b(?:smallest|shortest|smaller|shorter) last\b|"
+                   r"\b(?:largest|biggest|longest) to (?:smallest|shortest)\b|\bdescending\b")
+
+
+def _reorder(t: str) -> str:
+    """The goals run in the order the text lists them, so put the clauses in execution order first:
+    "A after B" / "A once B" -> "B, then A"; "before B, A" -> "A, then B"; "A; start with B" -> "B, then A"."""
+    t = re.sub(r"^\s*before (?:you |i )?(.+?),\s*(.+?)\s*$", r" \2, then \1 ", t)
+    t = re.sub(r"^\s*(?!after\b)(.+?),?\s+\b(?:after(?! that| this| which)|once|as soon as)\b\s+(.+?)\s*$", r" \2, then \1 ", t)
+    return re.sub(r"^\s*(.+?)[;,.]\s*(?:and )?(?:start|begin)(?:ning)? with (.+?)\s*$", r" \2, then \1 ", t)
+
+
+def _drop_negated(t: str) -> str:
+    """Parts the instruction says to leave alone are not goals: drop "do not touch ...", "avoid ...", "but not ...",
+    "... stay put" up to the end of the clause (the old split dropped everything after "leave", even "leave it in the tray")."""
+    t = re.sub(r"\bthe (bolt|nut|washer) that (?:is not|isn't) the (larger|longer|bigger|wider|thicker|smaller|shorter|thinner)"
+               r"(?: (?:one|bolt|nut|washer))?", lambda m: f"the {_OPPOSITE[m.group(2)]} {m.group(1)}", t)
+    return _NEG_CLAUSE.sub(" ", _NEG_TAIL.sub(" ", t))
+
+
+def _part_data(m: re.Match) -> dict:
+    return {"q": m.group("q") or "a", "adj": (m.group("adj") or m.group("adj2") or "").strip(),
+            "kind": m.group("kind"), "plural": bool(m.group("pl")) and not m.group("of"),
+            "near": (m.group("dir"), m.group("ref")) if m.group("pos") else None}
+
+
+def _mentions(text: str) -> tuple[list[_Mention], str]:
     t = _norm(text)
     t = re.sub(r"\bthe (bolt|nut) that is neither the \w+ nor the \w+", r"the medium-sized \1", t)
 
@@ -109,35 +192,36 @@ def _mentions(text: str) -> list[_Mention]:
         kinds = re.findall(r"\b(bolt|nut|washer)s?\b", t[:m.start()])
         return f"the {m.group(1)} {kinds[-1]}" if kinds else m.group(0)
     t = re.sub(r"\bthe (\S+) one\b", _one, t)
-    # Anything after "leave"/"without" describes parts to leave alone.
-    t = re.split(r"\b(?:leave|leaving|without|keep(?:ing)? the)\b", t)[0]
+    t = _norm_sizes(t)
+    t = _drop_negated(_expand_lists(re.sub(r"\beverything(?: on the table)?\b", "all the parts", t)))
+    t = _reorder(t)
     t, specials = _special_seats(t)
     ms: list[_Mention] = []
     for m in _PART_RE.finditer(t):
-        ms.append(_Mention(m.start(), "part", m.group(0), {
-            "q": m.group("q"), "adj": (m.group("adj") or m.group("adj2") or "").strip(),
-            "kind": m.group("kind"), "plural": bool(m.group("pl")) and not m.group("of"),
-            "near_tray": bool(m.group("pos"))}))
+        ms.append(_Mention(m.start(), "part", m.group(0), _part_data(m)))
     near_spans = [(m.start("pos"), m.end("pos")) for m in _PART_RE.finditer(t) if m.group("pos")]
     for m in _SEAT_RE.finditer(t):
         if any(a <= m.start() < b for a, b in near_spans):
             continue  # "the bolt nearer the tray": a position, not a seat
         word = m.group("seat")
-        seat = ("tray" if word in ("tray", "bin") else
+        seat = ("tray" if word.startswith(("tray", "bin", "container")) else
                 "hole" if word.startswith(("hole", "bore", "opening", "socket")) else "pocket")
         ms.append(_Mention(m.start(), "seat", seat))
     for m in re.finditer(r"§(\d+)§", t):
         sm = specials[int(m.group(1))]
         ms.append(_Mention(m.start(), "seat", sm.text, sm.data))
     ms.sort(key=lambda x: x.pos)
-    return ms
+    return ms, t
 
 
-def _select(m: _Mention, parts: list[ScenePart], used: set[str], tray_xy) -> list[ScenePart]:
+def _select(m: _Mention, parts: list[ScenePart], used: set[str], tray_xy, robot_xy=(0.0, 0.0)) -> list[ScenePart]:
     kind = m.data["kind"]
-    cands = [p for p in parts if p.kind == kind and p.size in MAIN_SIZES[kind]]
-    if not cands:
-        cands = [p for p in parts if p.kind == kind]
+    if kind in _GENERIC:
+        cands = [p for p in parts if p.size in MAIN_SIZES[p.kind]]
+    else:
+        cands = [p for p in parts if p.kind == kind and p.size in MAIN_SIZES[kind]]
+        if not cands:
+            cands = [p for p in parts if p.kind == kind]
     if not cands:
         return []
     cands.sort(key=lambda p: p.size)
@@ -147,13 +231,15 @@ def _select(m: _Mention, parts: list[ScenePart], used: set[str], tray_xy) -> lis
         count = 2
     elif q in ("all three", "the three"):
         count = 3
-    elif q in ("all", "each", "every"):
+    elif q.split()[0] in ("all", "each", "every"):
         count = len(cands)
     elif m.data["plural"]:
-        count = 2
+        count = 2 if adj else len(cands)  # "the bolts" is every bolt; "the smaller bolts" stays two
     count = min(count, len(cands))
-    if m.data["near_tray"]:
-        cands.sort(key=lambda p: math.hypot(p.xy[0] - tray_xy[0], p.xy[1] - tray_xy[1]))
+    if m.data["near"]:  # "the bolt nearer the tray / the robot", "whichever bolt is farther from the tray"
+        way, ref = m.data["near"]
+        x0, y0 = tray_xy if ref == "tray" else robot_xy
+        cands.sort(key=lambda p: math.hypot(p.xy[0] - x0, p.xy[1] - y0), reverse=way.startswith(("far", "furth")))
         return cands[:count]
     if adj.startswith("m") and adj[1:].isdigit():
         exact = [p for p in cands if p.size == int(adj[1:])]
@@ -165,7 +251,7 @@ def _select(m: _Mention, parts: list[ScenePart], used: set[str], tray_xy) -> lis
         return cands[-count:]
     if rule == "mid":
         return [cands[len(cands) // 2]]
-    if adj in ("other", "remaining"):
+    if adj in ("other", "remaining", "next"):
         rest = [p for p in cands if p.name not in used]
         return rest[:count]
     if count >= len(cands):
@@ -175,8 +261,11 @@ def _select(m: _Mention, parts: list[ScenePart], used: set[str], tray_xy) -> lis
     return rest[-count:]
 
 
-def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0)) -> list[Goal]:
-    ms = _mentions(instruction)
+def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0), robot_xy=(0.0, 0.0)) -> list[Goal]:
+    ms, t_n = _mentions(instruction)
+    text_n = _norm(instruction)
+    first_pos: dict[str, int] = {}
+    desc = bool(_DESC.search(_norm(instruction)))
     by_name = {p.name: p for p in parts}
     goals: list[Goal] = []
     used: set[str] = set()
@@ -186,7 +275,11 @@ def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0)) -> list[
     last_seat: str | None = None
     for m in ms:
         if m.kind == "part":
-            sel = _select(m, parts, used, tray_xy)
+            sel = _select(m, parts, used | {p.name for p in pending}, tray_xy, robot_xy)
+            if desc and len(sel) > 1:  # "all three bolts, the largest first"
+                sel = sel[::-1]
+            for p in sel:
+                first_pos.setdefault(p.name, m.pos)
             pending += [p for p in sel if p not in pending]
             continue
         targets = pending or last  # "... and place it in the tray"
@@ -209,14 +302,16 @@ def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0)) -> list[
         for p in targets:
             if m.text == "tray":
                 g = Goal(p.name, "tray")
-            elif m.text == "hole":
-                if p.kind != "bolt":
+            elif m.text in ("hole", "pocket", "match"):
+                # the seat that fits the part, whatever the instruction calls it ("socket" for a nut, "pocket" for a bolt)
+                if p.kind == "bolt":
+                    g = Goal(p.name, f"bore_m{p.size}")
+                elif p.kind == "nut":
+                    g = Goal(p.name, f"hex_m{p.size}")
+                elif p.kind == "washer" and m.text == "hole":  # "put the washer on the hole": the M30 hole
+                    g = washer_goal = Goal(p.name, "bore_m30")
+                else:
                     continue
-                g = Goal(p.name, f"bore_m{p.size}")
-            elif m.text == "pocket":
-                if p.kind != "nut":
-                    continue
-                g = Goal(p.name, f"hex_m{p.size}")
             elif m.text == "washer_hole":
                 if p.kind != "washer":
                     continue
@@ -228,12 +323,22 @@ def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0)) -> list[
                     size = bolt.size if bolt is not None else 30
                 elif m.data.get("hole") == "max":
                     size = 30
+                else:
+                    size = m.data["hole"]  # metric size named in the text
                 g = Goal(p.name, f"bore_m{size}")
                 washer_goal = g
             elif m.text == "washer_on_bolt":
                 if p.kind != "washer":
                     continue
-                bolt = next((q for q in parts if q.kind == "bolt"), None)
+                bolt = None
+                if m.data.get("np"):  # the bolt is named by size or position
+                    pm = _PART_RE.search(m.data["np"])
+                    sel_b = _select(_Mention(0, "part", pm.group(0), _part_data(pm)), parts, set(), tray_xy, robot_xy) if pm else []
+                    bolt = sel_b[0] if sel_b else None
+                if bolt is None:  # else the bolt this instruction stood up in the tray, else any bolt
+                    bolt = next((by_name[x.part] for x in goals if x.pose == "standing" or (x.seat == "tray"
+                                 and by_name[x.part].kind == "bolt" and _STAND.search(text_n))), None)
+                    bolt = bolt or next((q for q in parts if q.kind == "bolt"), None)
                 g = Goal(p.name, "", on=bolt.name if bolt else "")
             else:
                 continue
@@ -247,15 +352,22 @@ def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0)) -> list[
     # "Put the washer in the tray, then the bolt": a trailing part takes the last seat named.
     if pending and last_seat is not None:
         for p in pending:
-            seat = {"tray": "tray", "hole": f"bore_m{p.size}" if p.kind == "bolt" else "",
-                    "pocket": f"hex_m{p.size}" if p.kind == "nut" else ""}.get(last_seat, "")
+            seat = ("tray" if last_seat == "tray" else
+                    f"bore_m{p.size}" if p.kind == "bolt" and last_seat in ("hole", "pocket", "match") else
+                    f"hex_m{p.size}" if p.kind == "nut" and last_seat in ("hole", "pocket", "match") else "")
             if seat and not any(g.part == p.name for g in goals):
                 goals.append(Goal(p.name, seat))
     # "Stand the bolt on its head in the tray" / "upright in the tray": the tray goal asks for it standing.
-    if re.search(r"\b(standing|stand|upright|on its head|head down|vertical(?:ly)?)\b", _norm(instruction)):
-        for g in goals:
-            if g.seat == "tray" and by_name.get(g.part) is not None and by_name[g.part].kind == "bolt":
-                g.pose = "standing"
+    tray_bolts = [g for g in goals if g.seat == "tray" and by_name.get(g.part) is not None and by_name[g.part].kind == "bolt"]
+    if _STAND.search(text_n):
+        for g in tray_bolts:
+            if len(tray_bolts) > 1:  # several bolts to the tray: only the one whose own clause says "stand"
+                at = first_pos.get(g.part, 0)
+                lo = max([k.end() for k in re.finditer(r"[,;.]| and | then | but ", t_n[:at])] or [0])
+                hi = min([at + k.start() for k in re.finditer(r"[,;.]| and | then | but ", t_n[at:])] or [len(t_n)])
+                if not _STAND.search(t_n[lo:hi]):
+                    continue
+            g.pose = "standing"
     # A bolt standing on a washer: "...stand the bolt in that hole through the washer".
     if washer_goal is not None:
         for g in goals:

@@ -409,9 +409,26 @@ class Expert:
     def _transit(self, pos: np.ndarray, R: np.ndarray, z: float = TRANSIT_Z) -> Iterator[JointDelta]:
         """Up to transit height, across, down to `pos`."""
         p0, R0 = self.tcp()
-        z = max(z, p0[2], pos[2])
+        z_from = max(z, p0[2])  # start no lower than transit height
+        z = max(z, pos[2])      # but cross at transit height (not at e.g. HOME's 0.58 m, too far forward)
+        if self.fast:
+            # One continuous up-across-down path with rounded corners and a single speed profile
+            # (stops only at the end), turning the part on the way. Planned in full before any motion;
+            # if a point is unreachable (or outside the safety box) fall back to the safe-spot transit.
+            try:
+                qs = self._plan_path([np.array([p0[0], p0[1], z_from]), np.array([pos[0], pos[1], z]),
+                                      np.asarray(pos, float)], R, speed=0.50)
+            except ExpertFail:
+                qs = None
+            if qs is not None:
+                yield from self._stream(qs)
+                return
         if p0[2] < z - 0.01:
             yield from self._move(np.array([p0[0], p0[1], z]), R0, speed=self._v(0.25, 0.45))
+        elif p0[2] > z + 0.01:  # e.g. from HOME: come down toward the destination first
+            yield from self._move(np.array([0.5 * (p0[0] + pos[0]), 0.5 * (p0[1] + pos[1]), z]), R0,
+                                  speed=self._v(0.25, 0.45))
+            p0, R0 = self.tcp()
         if rot_angle(R, R0) > 0.6:
             # Big reorientations happen in place, at height. Where: here if the arm stays inside the
             # safety box in both orientations (near an edge it may not), else halfway, else over the
@@ -424,8 +441,57 @@ class Expert:
                 yield from self._move(spot, R0, speed=self._v(0.40, 0.65))
             yield from self._move(spot, R, speed=self._v(0.25, 0.40))
             z = spot[2]
+        if self.fast:
+            yield from self._move_path([np.array([pos[0], pos[1], z]), np.asarray(pos, float)], R, speed=0.50)
+            return
         yield from self._move(np.array([pos[0], pos[1], z]), R, speed=self._v(0.40, 0.65))
         yield from self._move(pos, R, speed=self._v(0.20, 0.35))
+
+    def _plan_path(self, waypoints, R: np.ndarray, speed: float = 0.5, corner: float = 0.05) -> list:
+        """Joint targets following a polyline from the current TCP through `waypoints` (corners rounded by up to
+        `corner` m) with one min-jerk speed profile, orientation slerped along the way. Every point is
+        solved by IK from the last (safety-box checked) and the stream is flange-speed limited."""
+        p0, R0 = self.tcp()
+        pts = [np.asarray(p0, float)] + [np.asarray(w, float) for w in waypoints]
+        pts = [q for i, q in enumerate(pts) if i == 0 or np.linalg.norm(q - pts[i - 1]) > 1e-4]
+        if len(pts) < 2:
+            pts = [pts[0], pts[0] + np.array([0.0, 0.0, 1e-3])]
+        dense = [pts[0]]
+        for i in range(1, len(pts)):
+            a, b = pts[i - 1], pts[i]
+            if i < len(pts) - 1:  # round the corner at b
+                c = pts[i + 1]
+                r = min(corner, 0.45 * np.linalg.norm(b - a), 0.45 * np.linalg.norm(c - b))
+                u_in, u_out = unit(b - a), unit(c - b)
+                start, end = b - u_in * r, b + u_out * r
+                dense += [a + (start - a) * t for t in np.linspace(0, 1, 6)[1:]]
+                dense += [(1 - t) ** 2 * start + 2 * (1 - t) * t * b + t ** 2 * end for t in np.linspace(0, 1, 8)[1:]]
+            else:
+                dense += [a + (b - a) * t for t in np.linspace(0, 1, 6)[1:]]
+        dense = np.array(dense)
+        seg = np.linalg.norm(np.diff(dense, axis=0), axis=1)
+        cum = np.concatenate([[0.0], np.cumsum(seg)])
+        L = float(cum[-1])
+        factor = self.speed * self.carry
+        n = max(3, int(math.ceil(L / (speed * factor * DT))), int(math.ceil(rot_angle(R, R0) / (1.5 * factor * DT))))
+        qs, q = [], self.q
+        for i in range(1, n + 1):
+            sv = min_jerk(i / n)
+            d = sv * L
+            k = int(np.clip(np.searchsorted(cum, d) - 1, 0, len(seg) - 1))
+            t = 0.0 if seg[k] < 1e-9 else (d - cum[k]) / seg[k]
+            target = dense[k] + (dense[k + 1] - dense[k]) * t
+            # rotate over the first ~70% of the path, so the part is settled in its final orientation
+            # well before the end (the descent onto a seat is then a straight line)
+            sr = min(1.0, sv / 0.7)
+            q, ok = self.ik.solve(q, target, slerp(R0, R, sr))
+            if not ok:
+                raise ExpertFail(f"IK failed moving to {np.round(target, 3)}")
+            qs.append(q)
+        return qs
+
+    def _move_path(self, waypoints, R: np.ndarray, speed: float = 0.5, corner: float = 0.05) -> Iterator[JointDelta]:
+        yield from self._stream(self._plan_path(waypoints, R, speed, corner))
 
     # ------------------------------------------------------------------ geometry helpers
 
@@ -600,6 +666,15 @@ class Expert:
         lim = float(self.ik.hi[5])
         room = lim - abs(float(q[5]))
         return bool(ok and room > margin), room
+
+    def _grasp_reachable(self, R, centre, width, depth: float = 0.016, floor: float = TABLE_CLEAR,
+                         approach: float = 0.07) -> bool:
+        """Can the grasp (or its half-turn twin) and its pre-grasp be reached inside the safety limits?"""
+        for cand in (R, R @ np.diag([-1.0, -1.0, 1.0])):
+            p = self.grasp_tcp(centre, cand, width, depth, floor=floor)
+            if self._wrist_ok(p, cand)[0] and self._wrist_ok(p - cand[:, 2] * approach, cand)[0]:
+                return True
+        return False
 
     def _pick_orientation(self, centre, R, width, depth, floor, approach) -> np.ndarray:
         """The gripper is symmetric under a half turn about its approach: use R unless the flipped
@@ -908,7 +983,10 @@ class Expert:
 
     def _bolt_to_hole(self, name, seat, tilt: float = math.radians(15), toward_head: float = 0.0):
         part = self.part(name)
-        R, centre, width = self._bolt_lying_grasp(name, tilt=tilt, toward_head=toward_head)
+        for tl in (tilt, 0.0, 2.0 * tilt):  # the tilted grasp can be out of reach near the table edges
+            R, centre, width = self._bolt_lying_grasp(name, tilt=tl, toward_head=toward_head)
+            if self._grasp_reachable(R, centre, width):
+                break
         yield from self._pick(name, R, centre, width)
         _, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 0], UP)) @ Rp
@@ -957,26 +1035,32 @@ class Expert:
         pp, Rp = self.pose(name)
         p_site, R_site = d.site_xpos[self.env.tip].copy(), d.site_xmat[self.env.tip].reshape(3, 3).copy()
         R_in, o_in = R_site.T @ Rp, R_site.T @ (pp - p_site)
-        out = np.array([xy[0] - self.env.fixture_pose.x, xy[1] - self.env.fixture_pose.y, 0.0])
-        # Candidates: each given tilt, and each turned half a turn about vertical (same fall for the
-        # part). Keep the reachable ones; prefer the gripper's body (camera, bracket) away from the fixture.
-        cands = []
-        for Rc0 in (R_part if isinstance(R_part, (list, tuple)) else [R_part]):
-            for Rc in (Rc0, rot_axis(UP, math.pi) @ Rc0):
-                R_t = Rc @ R_in.T
-                p_part = np.array([xy[0], xy[1], lowest_local(Rc) + clear])
-                p_t = p_part - R_t @ o_in
-                low = self.pad_lowest(p_t, R_t, 0.03)
-                if low < 0.006:
-                    p_part[2] += 0.006 - low
+        spots = xy if isinstance(xy, list) else [xy]
+        chosen = None
+        for xy in spots:  # the first spot where some candidate is reachable
+            out = np.array([xy[0] - self.env.fixture_pose.x, xy[1] - self.env.fixture_pose.y, 0.0])
+            # Candidates: each given tilt, and each turned half a turn about vertical (same fall for the
+            # part). Keep the reachable ones; prefer the gripper's body (camera, bracket) away from the fixture.
+            cands = []
+            for Rc0 in (R_part if isinstance(R_part, (list, tuple)) else [R_part]):
+                for Rc in (Rc0, rot_axis(UP, math.pi) @ Rc0):
+                    R_t = Rc @ R_in.T
+                    p_part = np.array([xy[0], xy[1], lowest_local(Rc) + clear])
                     p_t = p_part - R_t @ o_in
-                ok1, room1 = self._wrist_ok(p_t, R_t)
-                ok2, _ = self._wrist_ok(p_t + UP * 0.05, R_t)
-                cands.append((ok1 and ok2, float(-R_t[:, 2] @ out), room1, Rc, p_part))
-        cands.sort(key=lambda c: (c[0], c[1], c[2]), reverse=True)
-        if not cands[0][0]:
+                    low = self.pad_lowest(p_t, R_t, 0.03)
+                    if low < 0.006:
+                        p_part[2] += 0.006 - low
+                        p_t = p_part - R_t @ o_in
+                    ok1, room1 = self._wrist_ok(p_t, R_t)
+                    ok2, _ = self._wrist_ok(p_t + UP * 0.05, R_t)
+                    cands.append((ok1 and ok2, float(-R_t[:, 2] @ out), room1, Rc, p_part))
+            cands.sort(key=lambda c: (c[0], c[1], c[2]), reverse=True)
+            if cands[0][0]:
+                chosen = (xy, cands[0][3], cands[0][4])
+                break
+        if chosen is None:
             raise ExpertFail("no reachable way to put the part down tilted")
-        _, _, _, R_part, p_part = cands[0]
+        xy, R_part, p_part = chosen
         # Carry it over the drop spot first with the gripper as it is (vertical, nothing hanging low),
         # and only tilt there: tilting at the pick spot next to the fixture swings the camera and
         # bracket into the block on the way.
@@ -1022,24 +1106,29 @@ class Expert:
                 raise ExpertFail(f"lost track of {name} after putting it down")
 
     def _drop_spot(self, name: str, start: np.ndarray) -> np.ndarray:
+        return self._drop_spots(name, start)[0]
+
+    def _drop_spots(self, name: str, start: np.ndarray) -> list:
         """Where to let a part fall over: out from the fixture (a tilted gripper next to the block can
         hit it with the camera or bracket), clear of the other parts, inside the arm's safe area."""
         fx = np.array([self.env.fixture_pose.x, self.env.fixture_pose.y])
         out = np.array(start[:2], float) - fx
         base = math.atan2(out[1], out[0]) if np.linalg.norm(out) > 1e-6 else -math.pi / 2
         others = [self.pose(n)[0][:2] for n in self.env._parts if n != name]
+        spots = []
         for dist in (0.09, 0.06, 0.12):
-            for off in (0, 30, -30, 60, -60, 90, -90):
+            for off in (0, 30, -30, 60, -60, 90, -90, 120, -120):
                 a = base + math.radians(off)
                 xy = np.array(start[:2], float) + dist * np.array([math.cos(a), math.sin(a)])
-                if np.linalg.norm(xy - fx) < np.linalg.norm(np.array(start[:2]) - fx):
+                if np.linalg.norm(xy - fx) < np.linalg.norm(np.array(start[:2]) - fx) - 0.02:
                     continue
                 if any(np.linalg.norm(xy - o) < 0.07 for o in others):
                     continue
-                if not (0.35 < xy[0] < 0.85 and -0.50 < xy[1] < 0.35):
+                if not (0.35 < xy[0] < 0.85 and -0.48 < xy[1] < 0.35):
                     continue
-                return xy
-        return np.array(start[:2], float) + 0.05 * (out / max(np.linalg.norm(out), 1e-6))
+                spots.append(xy)
+        spots.append(np.array(start[:2], float) + 0.05 * (out / max(np.linalg.norm(out), 1e-6)))
+        return spots
 
     def _topple_bolt(self, name: str, observe: bool = True):
         """A bolt on its head (standing or leaning): grasp low on the shank, tilt it 60 degrees and let
@@ -1052,7 +1141,7 @@ class Expert:
         R_up = rot_axis(*_align(Rp[:, 0], DOWN)) @ Rp  # straighten first (head down)
         _, Rt = self.tcp()
         # Drop back where it started, a little away from the fixture side it may have leaned on.
-        xy = self._drop_spot(name, start)
+        xy = self._drop_spots(name, start)
         R_align = rot_axis(*_align(Rp[:, 0], DOWN))
         tilts = [rot_axis(Rt[:, 1], sgn * math.radians(60)) @ R_up for sgn in (1.0, -1.0)]
 
@@ -1078,7 +1167,7 @@ class Expert:
         def lowest(Rq, part=part):
             a = Rq[:, 2]
             return 0.5 * part.thickness * abs(a[2]) + part.across_flats / math.sqrt(3) * math.sqrt(max(0.0, 1 - a[2] ** 2))
-        yield from self._drop_tilted(name, R_part, self._drop_spot(name, start), lowest, observe=observe)
+        yield from self._drop_tilted(name, R_part, self._drop_spots(name, start), lowest, observe=observe)
 
 
 def _rigid_correct(centre, R, p0, R0, p1, R1, shape: str):

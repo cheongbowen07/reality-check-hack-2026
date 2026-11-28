@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 
-from rc_engine.schema import JointDelta
+from datagen.expert import JointDelta  # same fields as the engine's; no rc_engine import (not in the judged image)
 
 
 class Expert:
