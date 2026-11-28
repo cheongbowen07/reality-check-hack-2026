@@ -1022,7 +1022,7 @@ class Expert:
         # Pressed lightly onto the face, unclamped wide enough that the outer pad lets go, then the inner
         # pad (inside the bore, pressing on the ring's inner edge) steps 4 mm in off that edge before a
         # short lift: otherwise the ring hangs on the inner pad, rises with it and falls off-centre.
-        z = seat.top_z + 0.5 * part.thickness - 0.001
+        z = seat.top_z + 0.5 * part.thickness - 0.004
         target = np.array([seat.xy[0], seat.xy[1], z])
         yield from self._place(name, target, R_part, above=0.05, release_gap=ww + 0.012, retreat=0.0)
         p, R = self.tcp()
@@ -1041,13 +1041,47 @@ class Expert:
             if self._grasp_reachable(R, centre, width):
                 break
         yield from self._pick(name, R, centre, width)
-        _, Rp = self.pose(name)
+        pp, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 0], UP)) @ Rp
         # Shank tip just inside the hole's chamfer, then let go: it drops in and seats on its head.
         tip_depth = 0.010
         z = seat.top_z - tip_depth - part.tip_x
         yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
                                face_outward=True)
+        if os.environ.get("RC_BOLT_PRESS", "1") == "1":
+            yield from self._press_head(name, seat)
+
+    def _press_head(self, name, seat):
+        """A dropped bolt rests leaning in its hole's play (tip on the wall, head corners on the chamfer):
+        press straight down on the head with the closed fingertips so the corners settle evenly on the 45°
+        chamfer and the bolt stands up straight."""
+        part = self.part(name)
+        goal = next((g for g in self.env.task.goals if g.part == name), None) or _Goal(name, seat.seat_id)
+        seated, _ = self.env.seated_pose(goal)  # head on the chamfer, or on the washer under it
+        head_top = float(seated[2]) + part.head_local_x + 0.5 * part.head_height
+        _, R0 = self.tcp()
+        R = topdown(R0[:, 1] if abs(R0[2, 2]) > 0.2 else np.array([0.0, 1.0, 0.0]))
+        yield from self._set_grip(0.0, steps=1)
+        c = np.array([seat.xy[0], seat.xy[1], 0.0])
+        p_touch = c + UP * (head_top - self.pad_lowest(c, R, 0.0))
+        press = float(os.environ.get("RC_BOLT_PRESS_DEPTH", "0.0015"))
+        # Up with the tool as it is (pads stay level, clear of the block), then over the head while
+        # turning to straight down (fingertips end 2.5 cm above it), down, press, up.
+        p0, R0 = self.tcp()
+        above = p_touch + UP * 0.025
+        z_up = max(float(p0[2]), float(above[2]) - 0.02)
+        try:
+            if z_up > p0[2] + 0.005:
+                yield from self._move(np.array([p0[0], p0[1], z_up]), R0, speed=0.40)
+            yield from self._move(above, R, speed=0.40)
+        except ExpertFail:
+            yield from self._transit(above, R)
+        yield from self._move(p_touch + UP * 0.003, R, speed=0.12, fine=True)
+        yield from self._settle(max_steps=6)  # the servo lags the command: arrive before pressing
+        yield from self._move(p_touch - UP * press, R, speed=float(os.environ.get("RC_BOLT_PRESS_SPEED", "0.015")),
+                              fine=True)
+        yield from self._hold(4)
+        yield from self._move(p_touch + UP * 0.03, R, speed=0.15, fine=True)
 
     def _bolt_lying_to_standing(self, name, goal, slot, slots, tilt: float = math.radians(15)):
         """Lying bolt to stand on its head in the tray: grasp tilted toward the head, swing head-down."""
@@ -1164,12 +1198,19 @@ class Expert:
             yield from self._move(np.array([p[0], p[1], 0.19]), R, speed=0.30)
         except ExpertFail:
             return False
-        yield from self._hold(3)
-        yield SYNC
-        try:
-            return bool(hook(name, max_dist=0.10))
-        except TypeError:
-            return bool(hook(name))
+        found = False
+        for attempt in range(3):
+            yield from self._hold(3 if attempt == 0 else 10)
+            yield SYNC
+            try:
+                found = bool(hook(name, max_dist=0.10))
+            except TypeError:
+                found = bool(hook(name))
+            part = self.part(name)
+            # a toppled bolt seen still tilted is probably still falling: wait and look again
+            if not found or part.shape != "bolt" or abs(self.pose(name)[1][2, 0]) < 0.3:
+                break
+        return found
 
     def _reobserve(self, names):
         """Where did the part land? The simulator knows; a policy-side world looks again: the arm
@@ -1299,7 +1340,7 @@ class Expert:
             head = np.array([base[0], base[1], 0.0]) + d * 0.012
             setter(name, np.array([head[0] + d[0] * part.head_local_x, head[1] + d[1] * part.head_local_x,
                                    part.lying_radius]), Rn)
-        yield from self._hold(4)
+        yield from self._hold(24)  # a pushed bolt can take ~1.5 s to finish falling; look only after
 
     def _topple_bolt(self, name: str, observe: bool = True):
         """A bolt on its head (standing or leaning): grasp low on the shank, tilt it 60 degrees and let

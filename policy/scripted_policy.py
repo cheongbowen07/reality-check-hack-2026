@@ -125,8 +125,8 @@ class RCScriptedPolicy(Policy):
                 return abs(u) < seat.half[0] and abs(v) < seat.half[1] and pos[2] < seat.top_z + 0.05
             if seat.kind == "hole_vertical":
                 if part.shape == "washer":
-                    # engine tolerance is 5 mm; keep a margin for the estimate so a near miss is retried
-                    return d < 0.004 and abs(pos[2] - (seat.top_z + 0.5 * part.thickness)) < 0.01
+                    # engine tolerance is 5 mm; perception reads seated washers ~25% toward the bore, so retry past 3 mm
+                    return d < 0.003 and abs(pos[2] - (seat.top_z + 0.5 * part.thickness)) < 0.01
                 return d < 0.005 and R[2, 0] > 0.9
             if seat.kind == "hex_pocket":
                 return d < 0.005 and abs(R[2, 2]) > 0.9 and pos[2] < seat.top_z + 0.01
