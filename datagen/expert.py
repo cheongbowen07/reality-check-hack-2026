@@ -1035,8 +1035,58 @@ class Expert:
         p, R = self.tcp()
         yield from self._move(p + UP * 0.04, R, speed=0.15, fine=True)
 
+    def _bolt_head_grasp(self, name: str):
+        """A lying bolt: straight-down grasp across its head, the pads' near edge just past the bearing
+        face, so once the bolt is turned head-up nothing of the gripper hangs below the head and it can be
+        lowered until almost seated. Returns (R, clamp centre, open width)."""
+        part = self.part(name)
+        pos, rot = self.pose(name)
+        h = rot[:, 0]
+        h_flat = unit(np.array([h[0], h[1], 0.0]))
+        finger = self.finger_choice(unit(np.cross(UP, h_flat)), at=pos)
+        R = topdown(finger)
+        head_c = pos + h * (part.under_head_x + 0.5 * part.head_height)
+        centre = pos + h * (part.under_head_x + PAD_HALF_X + 0.001)
+        centre[2] = head_c[2]
+        return R, centre, part.across_flats * 2.0 / math.sqrt(3.0)
+
+    def _bolt_to_hole_by_head(self, name, seat):
+        """Grip the head, turn the bolt head-up over its hole, lower it until the pads are just above the
+        fixture top (the head a few mm over its seat), let go: it drops in straight and centred."""
+        part = self.part(name)
+        R, centre, width = self._bolt_head_grasp(name)
+        if not self._grasp_reachable(R, centre, width, part.lying_radius):
+            return False
+        yield from self._pick(name, R, centre, width, depth=part.lying_radius)
+        pp, Rp = self.pose(name)
+        R_part = rot_axis(*_align(Rp[:, 0], UP)) @ Rp
+        d = self.env.data
+        p_site, R_site = d.site_xpos[self.env.tip].copy(), d.site_xmat[self.env.tip].reshape(3, 3).copy()
+        R_t = R_part @ (R_site.T @ Rp).T
+        o_in = R_site.T @ (pp - p_site)
+        goal = next((g for g in self.env.task.goals if g.part == name), None) or _Goal(name, seat.seat_id)
+        z0 = float(self.env.seated_pose(goal)[0][2])
+        p_t = np.array([seat.xy[0], seat.xy[1], z0]) - R_t @ o_in
+        low = self.pad_lowest(p_t, R_t, part.across_flats)
+        z = z0 + max(0.001, seat.top_z + float(os.environ.get("RC_HEAD_PAD_CLEAR", "0.002")) - low)
+        if os.environ.get("RC_HEAD_GENTLE", "1") == "1":
+            # unclamp just clear of the head's corners and lift the pads off straight up, then open: a full
+            # open swings the pads on their four-bar arc and nudges the head off-centre
+            yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
+                                   face_outward=True, release_gap=part.across_flats * 2.0 / math.sqrt(3.0) + 0.006,
+                                   retreat=0.03)
+            yield from self._set_grip(1.0, steps=4)
+        else:
+            yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
+                                   face_outward=True)
+        return True
+
     def _bolt_to_hole(self, name, seat, tilt: float = math.radians(15), toward_head: float = 0.0):
         part = self.part(name)
+        if os.environ.get("RC_BOLT_HEAD", "0") == "1":
+            done = yield from self._bolt_to_hole_by_head(name, seat)
+            if done:
+                return
         for tl in (tilt, 0.0, 2.0 * tilt):  # the tilted grasp can be out of reach near the table edges
             R, centre, width = self._bolt_lying_grasp(name, tilt=tl, toward_head=toward_head)
             if self._grasp_reachable(R, centre, width):
