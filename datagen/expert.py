@@ -1474,7 +1474,12 @@ class Expert:
 
     def _bolt_to_hole(self, name, seat, tilt: float = math.radians(15), toward_head: float = 0.0):
         part = self.part(name)
-        if os.environ.get("RC_BOLT_HEAD", "0") == "1":
+        head = os.environ.get("RC_BOLT_HEAD", "0")
+        goal = next((g for g in self.env.task.goals if g.part == name), None)
+        size = part.part_id.split("_")[1].split("x")[0]  # "m30"
+        if head == "1" or (head not in ("", "0") and size in head.split(",") and not getattr(goal, "on", "")):
+            # a head grip lowers the bolt until the head is just over its seat (no drop down the hole); per size
+            # because it helps the M30 (flat-face seat) but not the M24 (sim_bolt_to_hole, 16 true-pose seeds each)
             done = yield from self._bolt_to_hole_by_head(name, seat)
             if done:
                 return
