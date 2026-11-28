@@ -1119,9 +1119,10 @@ class Expert:
         if getattr(self.env, "step_count", 0) > int(os.environ.get("RC_PRESS_UNTIL", "850")):
             return  # ~60 steps: not worth risking the 1200-step budget for precision
         part = self.part(name)
-        if self.env.head_sink(part, seat) < 0.0005:
-            return  # a head resting on the flat top face (M30) does not lean; pressing it only costs time
         goal = next((g for g in self.env.task.goals if g.part == name), None) or _Goal(name, seat.seat_id)
+        if not getattr(goal, "on", "") and self.env.head_sink(part, seat) < 0.0005:
+            return  # a head on the flat top face (M30 straight in its hole) does not lean: pressing only costs
+            # time. A bolt through a washer is always pressed: its head must settle flat on the washer.
         seated, _ = self.env.seated_pose(goal)  # head on the chamfer, or on the washer under it
         head_top = float(seated[2]) + part.head_local_x + 0.5 * part.head_height
         _, R0 = self.tcp()
@@ -1354,7 +1355,7 @@ class Expert:
         """A bolt standing straight on its head, clear of the fixture: a way to push it over with the
         closed fingers (sideways sweep near the top of the shank), or None. Returns
         (R, start, mid, end, d): tool rotation, TCP waypoints and the push direction."""
-        if os.environ.get("RC_PUSH_TOPPLE", "1") != "1":
+        if os.environ.get("RC_PUSH_TOPPLE", "0") != "1":  # off: suspect for official run #119 H1 -13
             return None
         part = self.part(name)
         pos, rot = self.pose(name)
