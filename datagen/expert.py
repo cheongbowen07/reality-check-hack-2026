@@ -233,6 +233,30 @@ class IK:
                                       model.body(model.geom_bodyid[g]).name.startswith("gripper/") and
                                       (model.geom_contype[g] or model.geom_conaffinity[g])], dtype=int)
         self.tray_collision = None
+        arm_bodies = {model.body(b).id for b in ("tool0", "wrist_3_link")}
+        self.arm_geoms = np.array([g for g in range(model.ngeom) if
+                                   (model.geom_bodyid[g] in arm_bodies or
+                                    model.body(model.geom_bodyid[g]).name.startswith("gripper/")) and
+                                   (model.geom_contype[g] or model.geom_conaffinity[g])], dtype=int)
+        self.arm_collision = None
+
+    def arm_fixture_clearance(self, qs, opening, fixture):
+        """Smallest gap (m, less TrayClearance.BUFFER) between the gripper, the wrist camera/mount and wrist 3
+        and the raised fixture block over the joint configurations qs."""
+        if not len(self.arm_geoms):
+            return 0.5
+        if self.arm_collision is None:
+            self.arm_collision = TrayClearance(self.m, self.arm_geoms)
+        col = self.arm_collision
+        col.set_pose(self.d, opening, fixture)
+        distance = 0.5
+        for q in qs:
+            self.d.qpos[:6] = q
+            mujoco.mj_kinematics(self.m, self.d)
+            distance = col.gap(self.d, distance)
+            if distance <= col.BUFFER:
+                return 0.0
+        return distance - col.BUFFER
 
     def gripper_fixture_clearance(self, qs, fixture, top_z):
         if self.gripper_mount < 0:
@@ -577,6 +601,13 @@ class Expert:
         return self._plan_path([np.array([p0[0], p0[1], max(z, p0[2])]),
                                 np.array([pos[0], pos[1], max(z, pos[2])]), pos], R, q_start=q)
 
+    def _grip_opening(self) -> float:
+        opening = getattr(self.env, "gripper", None)
+        if opening is None:
+            q_grip = self.env.data.qpos[self.env.grip_qadr]
+            opening = (q_grip - self.env.grip_closed_q) / (self.env.grip_open_q - self.env.grip_closed_q)
+        return float(opening)
+
     def _tray_clearance(self, start, qs):
         samples = [start]
         for a, b in zip([start, *qs], qs):
@@ -870,7 +901,7 @@ class Expert:
 
     def _place(self, name: str, p_part: np.ndarray, R_part: np.ndarray, above: float = 0.06,
                release_gap: float | None = None, retreat: float = 0.08,
-               face_outward: bool = False, on_fixture: bool = True,
+               face_outward: bool = False, on_fixture: bool = True, clear_block: bool = False,
                allow_flip: bool = True) -> Iterator[JointDelta]:
         """Move so the held part reaches (p_part, R_part), release, back off along the approach."""
         p_tcp, R_tcp = self.tcp()
@@ -891,7 +922,9 @@ class Expert:
             if math.hypot(a[0], a[1]) > 0.1:
                 base = wrap(yaw_of(p_part) + math.pi - yaw_of(a))
                 least = os.environ.get("RC_J6_PLACE", "1") == "1"
+                clear_min = float(os.environ.get("RC_PLACE_CLEAR", "0.015"))  # m; 0 turns the check off
                 chosen = None
+                fallback = None
                 for group in ((0, 30, -30, 60, -60, 90, -90), (120, -120, 150, -150, 180)):
                     best = None
                     for off in group:
@@ -906,11 +939,22 @@ class Expert:
                             break
                         q, ok = self.ik.solve(self.q, pt_try + UP * above, Rt_try, iters=200)
                         cost = (abs(float(q[5]) - float(self.q[5])) if ok else 9.0) + 0.002 * abs(off)
+                        if fallback is None or cost < fallback[0]:
+                            fallback = (cost, R_try, Rt_try)
+                        if ok and clear_block and clear_min > 0 and getattr(self.env, "fixture_pose", None) is not None:
+                            q2, ok2 = self.ik.solve(q, pt_try, Rt_try, iters=200)
+                            if ok2:
+                                path = [q + (q2 - q) * (i / 10) for i in range(11)]
+                                if self.ik.arm_fixture_clearance(path, self._grip_opening(),
+                                                                 self.env.fixture_pose) < clear_min:
+                                    continue  # the wrist camera / gripper would touch the block on the descent
                         if best is None or cost < best[0]:
                             best = (cost, R_try, Rt_try)
                     if best is not None:
                         chosen = best
                         break
+                if chosen is None:
+                    chosen = fallback  # nothing clears the block: keep the old least-turn choice
                 if chosen is None:
                     raise ExpertFail("no reachable heading for the placement")
                 R_part, R_t = chosen[1], chosen[2]
@@ -1466,7 +1510,7 @@ class Expert:
         long_bolt = part.part_id == "bolt_m30x100"
         z = seat.floor_z + 0.5 * (part.length + part.head_height) + (0.030 if long_bolt else 0.006)
         yield from self._place(name, np.array([p_goal[0], p_goal[1], z]), R_part, above=0.04 if long_bolt else 0.05,
-                               face_outward=True)
+                               face_outward=True, clear_block=True)
 
     def _washer_onto_bolt(self, name: str, bolt: str):
         """Washer around the shank of a bolt standing on its head: centre it over the shank top, let it
