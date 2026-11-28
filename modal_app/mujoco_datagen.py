@@ -33,7 +33,8 @@ volume = modal.Volume.from_name("rc-datasets", create_if_missing=True, version=2
 app = modal.App("rc-mujoco-datagen")
 
 
-@app.function(image=image, cpu=4.0, memory=8192, timeout=4 * 3600, volumes={"/data": volume}, retries=1)
+@app.function(image=image, cpu=4.0, memory=8192, timeout=4 * 3600, volumes={"/data": volume}, retries=1,
+              max_containers=int(os.environ.get("RC_DATAGEN_MAX", "150")))  # workspace cap is 250 containers
 def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str, noise: float = 0.0) -> dict:
     import shutil
     import time
