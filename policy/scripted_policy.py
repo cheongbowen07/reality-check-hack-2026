@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import io
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,27 @@ def decode_jpeg(payload: str) -> np.ndarray:
 
 def part_size(part_id: str) -> int:
     return int(part_id.split("_m")[1].split("x")[0])
+
+
+_ORDER_WORDS = re.compile(r"\b(then|first|before|after|afterwards|finally|followed|next|last|order|"
+                          r"start|begin|finish|ending|second|third|largest to|smallest to|descending|ascending)\b")
+
+
+def _bolts_first(goals, world, instruction: str):
+    """When the instruction sets no order, put bolts into holes before the other placements. A bolt is
+    pressed upright after it drops into its hole, and that press only counts if it happens before the
+    task's 6-step success hold, i.e. before the last placement. Washers a bolt goes through stay first."""
+    if _ORDER_WORDS.search(instruction.lower()):
+        return goals
+    def key(g):
+        part = world._parts.get(g.part)
+        shape = getattr(getattr(part, "part", None), "shape", "")
+        if any(o.on == g.part for o in goals):
+            return 0  # something rests on it (a washer under a bolt): first
+        if shape == "bolt" and g.seat.startswith("bore"):
+            return 1
+        return 2
+    return sorted(goals, key=key)
 
 
 class RCScriptedPolicy(Policy):
@@ -102,6 +124,7 @@ class RCScriptedPolicy(Policy):
         scene_parts = [ScenePart(p.name, p.part_id.split("_")[0], part_size(p.part_id),
                                  (float(p.position[0]), float(p.position[1]))) for p in scene.parts]
         goals = parse(obs.get("instruction", ""), scene_parts, w.seats["tray"].xy)
+        goals = _bolts_first(goals, w, obs.get("instruction", ""))
         if only_unmet:
             goals = [g for g in goals if not self._satisfied(g)]
         w.task.goals = goals
@@ -189,6 +212,7 @@ class RCScriptedPolicy(Policy):
             self._start(obs)
         self._last_obs = obs
         self.world.update(obs["proprio"])
+        self.world.step_count = int(obs.get("step", 0))  # the planner skips optional extras late in the episode
         actions: list[dict] = []
         while len(actions) < self.chunk and not self._done:
             a = self.expert.act(sync=True)

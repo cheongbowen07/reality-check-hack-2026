@@ -1056,6 +1056,8 @@ class Expert:
         """A dropped bolt rests leaning in its hole's play (tip on the wall, head corners on the chamfer):
         press straight down on the head with the closed fingertips so the corners settle evenly on the 45°
         chamfer and the bolt stands up straight."""
+        if getattr(self.env, "step_count", 0) > int(os.environ.get("RC_PRESS_UNTIL", "850")):
+            return  # ~60 steps: not worth risking the 1200-step budget for precision
         part = self.part(name)
         goal = next((g for g in self.env.task.goals if g.part == name), None) or _Goal(name, seat.seat_id)
         seated, _ = self.env.seated_pose(goal)  # head on the chamfer, or on the washer under it
