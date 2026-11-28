@@ -70,6 +70,7 @@ BOX_MARGIN = 0.025
 BOX = {"x": (-0.50 + BOX_MARGIN, 0.95 - BOX_MARGIN), "y": (-0.60 + BOX_MARGIN, 0.45 - BOX_MARGIN),
        "z_min": -0.20 + BOX_MARGIN}
 FLANGE_SPEED = 0.48  # m/s we plan for; the stop is at 0.6 (free-motion tracking is within a few %)
+TRANSIT_FLANGE_SPEED = 0.445  # m/s cap for retimed transits (matches SafetyLimits 0.45, keeps sim peak < 0.50)
 
 # Gripper command -> inner pad gap and how far the pad tips / pad tops sit below the TCP along the
 # approach (measured on the sim's 2F-140; the four-bar pushes the pads out as they close).
@@ -525,6 +526,27 @@ class Expert:
                 yield self._cmd(prev + (q - prev) * k / sub)
             prev, f_prev = q, f
 
+    def _stream_retime(self, qs, flange_speed: float = TRANSIT_FLANGE_SPEED) -> Iterator[JointDelta]:
+        """Resample a planned joint polyline at continuous cap-time instead of per-segment ceil() splitting,
+        eliminating half-speed steps while preserving the min-jerk start/arrival ramp (floor >= 1 step/seg)."""
+        if len(qs) < 2:
+            yield from self._stream(qs, flange_speed)
+            return
+        path = np.asarray([self.q, *qs])
+        flange = np.asarray([self.ik.flange(qi) for qi in path])
+        dt_j = np.max(np.abs(np.diff(path, axis=0)), axis=1) / STEP_LIMIT
+        dt_f = np.linalg.norm(np.diff(flange, axis=0), axis=1) / (flange_speed * DT)
+        tau = np.concatenate([[0.0], np.cumsum(np.maximum(1.0, np.maximum(dt_j, dt_f)))])
+        total = float(tau[-1])
+        if total < 1e-6:
+            yield self._cmd(path[-1])
+            return
+        n = max(1, int(math.ceil(total)))
+        ticks = np.linspace(0.0, total, n + 1)[1:]
+        out = np.column_stack([np.interp(ticks, tau, path[:, j]) for j in range(6)])
+        for q in out:
+            yield self._cmd(q)
+
     def _home_equivalent(self, home) -> np.ndarray:
         """HOME, with wrist 3 at whichever full turn of its HOME angle is nearest the current one (a full
         turn looks identical, wrist camera included) instead of unwinding it all the way."""
@@ -569,7 +591,10 @@ class Expert:
             except ExpertFail:
                 qs = None
             if qs is not None:
-                yield from self._stream(qs)
+                if self.grip >= 0.85:
+                    yield from self._stream_retime(qs)
+                else:
+                    yield from self._stream(qs)
                 return
         z = max(z, pos[2])
         if p0[2] < z - 0.01:
@@ -755,7 +780,11 @@ class Expert:
         return qs
 
     def _move_path(self, waypoints, R: np.ndarray, speed: float = 0.5, corner: float = 0.05) -> Iterator[JointDelta]:
-        yield from self._stream(self._plan_path(waypoints, R, speed, corner))
+        qs = self._plan_path(waypoints, R, speed, corner)
+        if self.grip >= 0.85:
+            yield from self._stream_retime(qs)
+        else:
+            yield from self._stream(qs)
 
     # ------------------------------------------------------------------ geometry helpers
 
