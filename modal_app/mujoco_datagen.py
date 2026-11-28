@@ -59,6 +59,25 @@ def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str, n
     return res
 
 
+@app.function(image=image, cpu=2.0, memory=4096, timeout=2 * 3600, volumes={"/data": volume})
+def dump_poses(run: str, name: str) -> dict:
+    """Body/camera poses per frame for every kept episode of one shard (datagen/pose_dump.py)."""
+    from datagen.pose_dump import dump_shard
+
+    shard = Path("/data/shards") / run / name
+    if (shard / "isaac_poses").exists() and any((shard / "isaac_poses").iterdir()):
+        return {"shard": name, "skipped": "exists"}
+    res = dump_shard(shard, log=lambda m: print(m, flush=True))
+    volume.commit()
+    return res
+
+
+@app.function(image=image, cpu=1.0, volumes={"/data": volume})
+def list_shards(run: str) -> list:
+    root = Path("/data/shards") / run
+    return sorted(p.name for p in root.iterdir() if (p / "meta" / "info.json").exists()) if root.exists() else []
+
+
 @app.function(image=image, cpu=1.0)
 def list_variants() -> list:
     from expert.planner.variants import VARIANTS
@@ -92,7 +111,13 @@ def plan(kind: str) -> list[tuple]:
 
 
 @app.local_entrypoint()
-def main(plan_name: str = "smoke", run: str = "smoke1"):
+def main(plan_name: str = "smoke", run: str = "smoke1", poses: bool = False):
+    if poses:  # dump Isaac re-render poses for every finished shard of `run`
+        names = list_shards.remote(run)
+        print(f"{len(names)} shards", flush=True)
+        for res in dump_poses.starmap([(run, n) for n in names], return_exceptions=True, order_outputs=False):
+            print(json.dumps(res if not isinstance(res, Exception) else {"error": repr(res)[:300]}), flush=True)
+        return
     jobs = plan(plan_name)
     args = [(t, seeds, prof, run, f"{t}__{seeds[0]}_{seeds[-1]}__{prof}" + (f"__n{noise:g}" if noise else ""), noise)
             for t, seeds, prof, noise in jobs]
