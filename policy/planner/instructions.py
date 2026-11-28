@@ -232,6 +232,9 @@ def _seat_first(t: str) -> str:
         out = [x for u in units for x in _seat_unit(u if re.search(_SEAT_WORD, u) else f"{u} {word}", part)]
         return f"{m.group('lead')}{' and '.join(out)}" if out else m.group(0)
     seat_np = r"(?P<seats>(?:the )?[\w ,-]*?\b" + _SEAT_WORD + r"(?: on the fixture)?)"
+    # "fill the small pocket, small bore, ... in that order with their matching parts": the goals already follow
+    # the text's order, so the phrase only hides the seat list from the rewrite below
+    t = re.sub(r"\s+in (?:that|this|the (?:given|listed|same)) order(?=\s+(?:with|for)\b)", "", t)
     t = re.sub(r"(?:^|(?<=[.;]))\s*tray:\s*([^.;]+)", r" put \1 in the tray", t)
     t = re.sub(r"(?:^|(?<=[.;]))\s*fixture:\s*", " ", t)
     t = re.sub(r"(?P<lead>\b(?:fill|use|cap|plug|occupy|cover|and)\s+|(?<=[:;])\s*|(?:^|(?<=,))\s*(?=(?:the )?(?:\w+ )?" + _SEAT_WORD + r"\s+for\b))" + seat_np +
@@ -475,5 +478,12 @@ def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0), robot_xy
         for g in goals:
             if g.part in by_name and by_name[g.part].kind == "bolt" and g.seat == washer_goal.seat and not g.on:
                 g.on = washer_goal.part
-        goals.sort(key=lambda g: 0 if g is washer_goal else 1)
+        # The washer must be down before a bolt that goes through it; otherwise keep the text's order (an
+        # ordered task such as "seat the nut first, then the washer and the bolt through it" counts nothing
+        # placed out of turn).
+        if washer_goal in goals:
+            i = goals.index(washer_goal)
+            j = next((k for k, g in enumerate(goals) if g.on == washer_goal.part), None)
+            if j is not None and j < i:
+                goals.insert(j, goals.pop(i))
     return goals
