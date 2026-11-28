@@ -9,18 +9,25 @@ and reports back the measured joint positions through `Tracker.observe`.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 import mujoco
 import numpy as np
 
-from .kinematics import Arm, down_rotation
+from .kinematics import JOINT_LIMITS, Arm, down_rotation
 
 DT = 0.05  # s per control step (20 Hz)
 STEP_CLAMP = 0.05  # rad per step, every joint
 HOME_Q = np.array([-2.932028, -1.278959, -2.076159, -1.365526, 1.570474, 0.615173307])
 IK_OK = 2e-3
+FLANGE_SPEED = 0.45  # m/s planned flange speed; the protective stop is at 0.6 (contestants/SAFETY.md)
+SITE_TO_FLANGE = 0.135  # m, lever arm of a tool rotation at the flange
+WRIST_FLIP = 0.6  # rad, largest joint jump accepted from an IK restart
+LEAD_CAP = 1.5  # flange lead of the target over the measured arm, in steps at FLANGE_SPEED
+LEAD_RELAX = 0.2  # fraction of an over-cap lead given back per step
+BOX_MARGIN = 0.025  # m, closest a joint origin may be commanded to a safety plane
 
 
 @dataclass
@@ -87,6 +94,7 @@ class Tracker:
         self.q_meas = np.array(q_home, dtype=float)
         self.q_ref = np.array(q_home, dtype=float)
         self.gripper = gripper
+        self.limited: Counter = Counter()  # (limit, phase) -> steps shortened by step_towards
         pos, rot = arm.fk(self.target)
         self.ref = Pose(pos, rot)
 
@@ -96,7 +104,37 @@ class Tracker:
             self.target = np.asarray(target, dtype=float).copy()
 
     def step_towards(self, q_goal: np.ndarray, phase: str) -> Command:
-        delta = np.clip(q_goal - self.target, -STEP_CLAMP, STEP_CLAMP)
+        """One clamped step of the target towards q_goal, kept inside the joint ranges, slowed to the flange
+        speed cap, and shortened (to zero) rather than taking a joint origin out of the safety box."""
+        goal = np.clip(q_goal, JOINT_LIMITS[:, 0], JOINT_LIMITS[:, 1])
+        delta = np.clip(goal - self.target, -STEP_CLAMP, STEP_CLAMP)
+        f0, fm = self.arm.flange(self.target), self.arm.flange(self.q_meas)
+        if np.any(delta):
+            moved = float(np.linalg.norm(self.arm.flange(self.target + delta) - f0))
+            if moved > FLANGE_SPEED * DT:
+                delta *= FLANGE_SPEED * DT / moved
+                self.limited[("speed", phase)] += 1
+            # Keep the target close to the measured arm: the servo catches up on a lead, and that is fast. A lead
+            # already over the cap (a contact holds the arm up) is let out towards the arm instead of frozen.
+            lead = float(np.linalg.norm(f0 - fm))
+            cap = LEAD_CAP * FLANGE_SPEED * DT
+            if lead > cap:
+                delta = np.clip(LEAD_RELAX * (self.q_meas - self.target), -STEP_CLAMP, STEP_CLAMP)
+                self.limited[("relax", phase)] += 1
+            else:
+                lead_next = float(np.linalg.norm(self.arm.flange(self.target + delta) - fm))
+                if lead_next > cap:
+                    delta *= max(0.0, (cap - lead) / max(lead_next - lead, 1e-9))
+                    self.limited[("lead", phase)] += 1
+            now = self.arm.box_margin(self.target)
+            for _ in range(4):
+                m = self.arm.box_margin(self.target + delta)
+                if m >= BOX_MARGIN or m >= now:
+                    break
+                delta *= 0.5
+                self.limited[("box", phase)] += 1
+            else:
+                delta[:] = 0.0
         self.target = self.target + delta
         return Command(delta, self.gripper, phase)
 
@@ -104,8 +142,19 @@ class Tracker:
         return self.arm.fk(self.q_meas)
 
 
-def _quintic(tau: float) -> float:
-    return tau ** 3 * (10 - 15 * tau + 6 * tau * tau)
+RAMP = 0.25  # fraction of a move spent in each smooth (raised-cosine) speed ramp
+PEAK = 1.0 / (1.0 - RAMP)  # peak / mean speed of _profile
+
+
+def _profile(tau: float) -> float:
+    """Progress 0..1 at time fraction tau: raised-cosine speed ramps at both ends, cruise between."""
+    tau = min(max(tau, 0.0), 1.0)
+    if tau > 0.5:
+        return 1.0 - _profile(1.0 - tau)
+    v = PEAK
+    if tau < RAMP:
+        return v * (0.5 * tau - RAMP / (2 * math.pi) * math.sin(math.pi * tau / RAMP))
+    return v * (0.5 * RAMP + (tau - RAMP))
 
 
 def move(tr: Tracker, goal: Pose, *, speed: float, phase: str, turn_speed: float = 3.0,
@@ -116,12 +165,13 @@ def move(tr: Tracker, goal: Pose, *, speed: float, phase: str, turn_speed: float
     q0, q1 = _quat(start.rot), _quat(goal.rot)
     dist = float(np.linalg.norm(goal.pos - start.pos))
     angle = rotation_angle(start.rot, goal.rot)
-    duration = max(1.875 * dist / speed, 1.875 * angle / turn_speed, 2 * DT)
+    duration = max(PEAK * dist / speed, PEAK * angle / turn_speed,
+                   PEAK * (dist + SITE_TO_FLANGE * angle) / FLANGE_SPEED, 2 * DT)
     n = max(1, math.ceil(duration / DT))
     q = tr.q_ref
     rot = start.rot
     for k in range(1, n + 1):
-        s = _quintic(k / n)
+        s = _profile(k / n)
         pos = start.pos + s * (goal.pos - start.pos)
         quat = _slerp(q0, q1, s)
         rot9 = np.zeros(9)
@@ -130,7 +180,8 @@ def move(tr: Tracker, goal: Pose, *, speed: float, phase: str, turn_speed: float
         q_new, residual = tr.arm.ik(pos, rot, q)
         if residual > IK_OK:  # stuck in a local minimum: restart from the home configuration
             q_home, res_home = tr.arm.ik(pos, rot, HOME_Q, iters=120)
-            if res_home < residual:
+            # Only when it stays near: a far restart is a wrist flip, a fast swing of the held part.
+            if res_home < residual and float(np.max(np.abs(q_home - q))) < WRIST_FLIP:
                 q_new, residual = q_home, res_home
         q = q_new
         tr.ik_residual = max(getattr(tr, "ik_residual", 0.0), residual)
@@ -143,15 +194,45 @@ def move(tr: Tracker, goal: Pose, *, speed: float, phase: str, turn_speed: float
         yield tr.step_towards(q, phase)
 
 
+def path_margin(tr: Tracker, waypoints, sub: int = 6) -> float:
+    """Smallest safety-box margin of the joint origins along `move`s through (pos, rot) waypoints from the
+    current reference, solved the way `move` solves them (IK continued step to step), so the branch the
+    arm actually ends in is the one checked. -1 where IK fails."""
+    q, pos0, rot0 = tr.q_ref.copy(), tr.ref.pos.copy(), tr.ref.rot.copy()
+    worst = np.inf
+    for pos1, rot1 in waypoints:
+        qa, qb = _quat(rot0), _quat(rot1)
+        for k in range(1, sub + 1):
+            s = k / sub
+            rot9 = np.zeros(9)
+            mujoco.mju_quat2Mat(rot9, _slerp(qa, qb, s))
+            q_new, res = tr.arm.ik(pos0 + s * (np.asarray(pos1) - pos0), rot9.reshape(3, 3), q)
+            if res > IK_OK:
+                q_home, res_home = tr.arm.ik(pos0 + s * (np.asarray(pos1) - pos0), rot9.reshape(3, 3), HOME_Q,
+                                             iters=120)
+                if res_home < res and float(np.max(np.abs(q_home - q))) < WRIST_FLIP:
+                    q_new, res = q_home, res_home
+            q = q_new
+            worst = min(worst, tr.arm.box_margin(q) if res < 5e-3 else -1.0)
+        pos0, rot0 = np.asarray(pos1, dtype=float), np.asarray(rot1, dtype=float)
+    return worst
+
+
 def move_joints(tr: Tracker, q_goal: np.ndarray, *, phase: str, speed: float = 0.8,
                 settle_max: int = 10) -> Iterator[Command]:
-    """Joint-space move (quintic) to q_goal at <= `speed` rad/s on the farthest joint."""
+    """Joint-space move (smooth profile) to q_goal at <= `speed` rad/s on the farthest joint."""
     q_goal = np.asarray(q_goal, dtype=float)
     q_start = tr.q_ref.copy()
     span = float(np.max(np.abs(q_goal - q_start)))
-    n = max(1, math.ceil(1.875 * span / speed / DT))
+    path = tr.arm.flange(q_start)
+    flange_len = 0.0
+    for k in range(1, 21):
+        p = tr.arm.flange(q_start + k / 20 * (q_goal - q_start))
+        flange_len += float(np.linalg.norm(p - path))
+        path = p
+    n = max(1, math.ceil(PEAK * max(span / speed, flange_len / FLANGE_SPEED) / DT))
     for k in range(1, n + 1):
-        q = q_start + _quintic(k / n) * (q_goal - q_start)
+        q = q_start + _profile(k / n) * (q_goal - q_start)
         tr.q_ref = q
         yield tr.step_towards(q, phase)
     tr.ref = Pose(*tr.arm.fk(q_goal))

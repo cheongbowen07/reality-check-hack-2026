@@ -23,6 +23,7 @@ from __future__ import annotations
 import base64
 import io
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,8 @@ from PIL import Image
 from rc_sdk.contract import CAMERA_VIEWS, MAX_JOINT_DELTA
 from rc_sdk.policy import Policy as _Base
 
-HOME_Q = np.array([-2.932028, -1.278959, -2.076159, -1.365526, 1.570474, 0.615173307])
+from .pi05_guard import HOME_Q, guard_chunk
+
 JOINT_LIMIT = np.array([6.28319, 6.28319, 2.792526803190927, 6.28319, 6.28319, 6.28319])
 # pi0.5 image slot -> our camera view. Keep in step with RENAME in scripts/modal_train_pi05.py.
 SLOT_VIEW = {"base_0_rgb": "left", "left_wrist_0_rgb": "wrist", "right_wrist_0_rgb": "right"}
@@ -60,6 +62,9 @@ def chunk_to_deltas(actions: np.ndarray, target: np.ndarray) -> tuple[list[dict[
 
 
 class Policy(_Base):
+    def __init__(self, guard: bool = True) -> None:
+        self.guard = guard
+
     def load(self) -> None:
         from lerobot.configs.policies import PreTrainedConfig
         from lerobot.policies.factory import make_pre_post_processors
@@ -88,8 +93,15 @@ class Policy(_Base):
         self._episode: Any = None
         self._target = HOME_Q.copy()
         self._memo: tuple[Any, Any, dict[str, Any]] | None = None
+        # The image's server is threaded: a call the runner abandoned (timeout, spent budget) keeps running,
+        # and the next call would race it on the episode state and oversubscribe the CPU threads.
+        self._lock = threading.Lock()
 
     def act(self, obs: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            return self._act(obs)
+
+    def _act(self, obs: dict[str, Any]) -> dict[str, Any]:
         ep, step = obs.get("episode_id"), obs.get("step")
         if self._memo is not None and self._memo[:2] == (ep, step):
             return self._memo[2]
@@ -111,9 +123,13 @@ class Policy(_Base):
         a = torch.as_tensor(a).detach().float().cpu().numpy()
         # A checkpoint without a 7-dim action feature (stock pi05_base) returns all 32 padded dims.
         a = a.reshape(-1, a.shape[-1])[:CHUNK, :7]
-        if a.shape[1] != 7 or not np.isfinite(a).all():
-            raise ValueError(f"expected finite (N, 7) actions, got {a.shape}")
-        actions, self._target = chunk_to_deltas(a.astype(np.float64), self._target)
+        if not len(a) or a.shape[1] != 7 or not np.isfinite(a).all():
+            raise ValueError(f"expected nonempty finite (N, 7) actions, got {a.shape}")
+        a = a.astype(np.float64)
+        if self.guard:
+            a = guard_chunk(a, self._target, q)
+        # Deltas are always relative to the engine's running target, including the re-anchor step.
+        actions, self._target = chunk_to_deltas(a, self._target)
         out = actions[0] if len(actions) == 1 else {"type": "action_chunk", "actions": actions}
         self._memo = (ep, step, out)
         return out

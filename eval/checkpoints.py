@@ -26,7 +26,7 @@ def ready_checkpoint(path):
 
 
 def checkpoint_run_id(ckpt):
-    return f"pi05-ckpt-{sha256(ckpt.encode()).hexdigest()[:24]}"
+    return f"pi05-ckpt-guard-v2-{sha256(ckpt.encode()).hexdigest()[:24]}"
 
 
 def latest_ungraded(job, train_mount, results_mount):

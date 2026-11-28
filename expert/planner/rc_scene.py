@@ -57,6 +57,15 @@ class RcScene:
     def fixture_yaw(self):
         return float(self.env.seats["tray"].pose.yaw)
 
+    def fixture_distance(self, xy):
+        return float(self.env.seats["tray"].pose.distance(xy))
+
+    def part_names(self):
+        return list(self.env._parts)
+
+    def goal_met(self, goal):
+        return bool(self.env._goal_ok(goal))
+
     def head_sink(self, name, seat_id):
         return self.env.head_sink(self.part_info(name), self.env.seats[seat_id])
 
@@ -75,8 +84,6 @@ def _start_kinds(env: tt.TabletopEnv, goals) -> str:
     return ",".join(kinds)
 
 
-# Free-space phases where executed steps may be perturbed (DART-style): the expert re-tracks its reference
-# from wherever the arm ends up, so the recorded labels are recoveries. Contact phases stay clean.
 NOISE_PHASES = {"approach", "raise", "transfer", "lift", "retreat", "reorient", "laydown_lift", "laydown_up",
                 "topple_approach", "topple_up", "regrasp_up"}
 
@@ -96,8 +103,6 @@ class PlannerExpert:
 
 def run_episode(task, seed: int, *, record: bool = False, env: tt.TabletopEnv | None = None,
                 recorder=None, render: bool = False, max_steps: int | None = None, noise: float = 0.0) -> dict:
-    """`noise` > 0: an Ornstein-Uhlenbeck offset (increment std `noise` rad, decay 0.85) is added to the
-    executed joint step in NOISE_PHASES; the recorder still sees the expert's clean step."""
     if env is None:
         from .variants import task as lookup
         env = tt.TabletopEnv(lookup(task) if isinstance(task, str) else task)
@@ -136,7 +141,9 @@ def run_episode(task, seed: int, *, record: bool = False, env: tt.TabletopEnv | 
            "goals_met": [bool(g.met) for g in ev.goals], "violations": list(ev.violations), "success": bool(result.success),
            "steps": env.step_count, "score": round(float(result.score), 2), "last_phase": phases[-1],
            "phase_steps": {p: phases.count(p) for p in dict.fromkeys(phases)},
-           "safety_peaks": {k: round(float(v), 1) for k, v in peaks.items()}}
+           "safety_peaks": {k: round(float(v), 1) for k, v in peaks.items()},
+           "protective_stop": getattr(env, "protective_stop", None),
+           "limited": {f"{k}:{p}": n for (k, p), n in tracker.limited.items()}}
     if record:
         out["trajectory"] = steps
     return out

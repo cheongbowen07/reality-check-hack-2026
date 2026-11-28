@@ -71,7 +71,7 @@ train_volume = modal.Volume.from_name("rc-train").with_mount_options(read_only=T
 @app.function(image=with_sources(base.pip_install("lerobot[pi]==0.7.0")),
               gpu=GPUS, cpu=CPU, memory=MEMORY_MIB, timeout=3600, single_use_containers=True,
               secrets=[modal.Secret.from_name("hf-token")], volumes={TRAIN_PATH: train_volume})
-def grade_task(task_id, seeds, model, revision, ckpt, room, submitted_at):
+def grade_task(task_id, seeds, model, revision, ckpt, room, guard, submitted_at):
     start = time.monotonic()
     queue_startup_seconds = max(0, time.time() - submitted_at)
     # Triton's native extension must load before the software renderer's LLVM.
@@ -100,7 +100,7 @@ def grade_task(task_id, seeds, model, revision, ckpt, room, submitted_at):
     def policy_factory():
         from policy.pi05_rc import Policy
 
-        policy = Policy()
+        policy = Policy(guard=guard)
         policy.load()
         return policy
 
@@ -114,13 +114,21 @@ def grade_task(task_id, seeds, model, revision, ckpt, room, submitted_at):
             "queue_startup_seconds": queue_startup_seconds, "weight_setup_seconds": weight_setup_seconds, "gpu": gpu}
 
 
-@app.function(image=with_sources(base.pip_install("lerobot==0.4.4")), cpu=CPU, memory=8192, timeout=1200)
-def validate_planner():
+@app.function(image=with_sources(base.pip_install("lerobot==0.4.4")), cpu=CPU, memory=8192, timeout=2400)
+def validate_planner_task(task_id, compare_recorder):
     import_module("triton")
 
     from eval.pi05_grader import validate_expert
 
-    result = {"bundle_commit": PACK_COMMIT, **validate_expert()}
+    return validate_expert(task_id, compare_recorder)
+
+
+@app.function(image=with_sources(base), timeout=2500)
+def validate_planner():
+    from eval.plan import PUBLIC_TASKS
+
+    results = list(validate_planner_task.starmap((task_id, i == 0) for i, task_id in enumerate(PUBLIC_TASKS)))
+    result = {"bundle_commit": PACK_COMMIT, "tasks": results}
     print(f"Results: {save_result.remote(f'expert-{uuid4().hex[:12]}', result)}", flush=True)
     return result
 
@@ -133,7 +141,7 @@ def save_result(run_id, report):
     return f"rc-eval:/{output.name}"
 
 
-def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room=""):
+def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room="", guard=False):
     from eval.checkpoints import TRAIN_PREFIX, checkpoint_path, checkpoint_run_id
     from eval.plan import estimate, jobs
 
@@ -155,12 +163,13 @@ def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room=""):
             revision = json.load(response)["sha"]
     if ckpt:
         ckpt = f"{TRAIN_PREFIX}{checkpoint_path(ckpt)}"
-    print(f"Running {ckpt or f'{model}@{revision}'}: {len(plan)} tasks, {sum(len(seeds) for _, seeds in plan)} repetitions",
-          flush=True)
+    guard = guard or bool(ckpt)
+    print(f"Running {ckpt or f'{model}@{revision}'}: {len(plan)} tasks, "
+          f"{sum(len(seeds) for _, seeds in plan)} repetitions ({'guarded' if guard else 'unguarded'})", flush=True)
     run_id = (checkpoint_run_id(ckpt) if ckpt and not tasks and not reps and not room else
               f"pi05-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}")
     submitted_at = time.time()
-    results = list(grade_task.starmap((task_id, seeds, model, revision, ckpt, room, submitted_at)
+    results = list(grade_task.starmap((task_id, seeds, model, revision, ckpt, room, guard, submitted_at)
                                      for task_id, seeds in plan))
     revisions = {r["revision"] for r in results}
     if len(revisions) != 1:
@@ -171,7 +180,7 @@ def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room=""):
     cost = sum(r["worker_seconds"] * (GPU_RATES[r["gpu"]] + CPU_MEMORY_RATE) for r in results)
     report = {
         "model": model, "revision": revisions.pop(), "bundle_commit": PACK_COMMIT,
-        "scorer": "engine-v2", "estimate": score,
+        "scorer": "engine-v2", "estimate": score, "guarded": guard,
         "wall_seconds": elapsed, "worker_seconds": worker_seconds, "approx_compute_cost_usd": cost,
         "gpus": sorted({r["gpu"] for r in results}), "cpu_cores": CPU, "memory_mib": MEMORY_MIB, "tasks": results,
         "room": room or None, "tcp_force_limit_n": 150, "tcp_force_scene_matches_real_cell": room == "real_cell",
@@ -203,15 +212,15 @@ def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room=""):
 
 @app.local_entrypoint()
 def main(model: str = "", revision: str = "", tasks: str = "", reps: int = 0, ckpt: str = "", job: str = "",
-         room: str = ""):
+         room: str = "", guard: bool = False):
     if job:
-        if model or revision or tasks or reps or ckpt or room:
+        if model or revision or tasks or reps or ckpt or room or guard:
             raise ValueError("--job runs the full grade and cannot be combined with other options")
         call_id = scan_latest.remote(job)
         if call_id:
             modal.FunctionCall.from_id(call_id).get()
         return
-    run_grade(model, revision, tasks, reps, ckpt, room)
+    run_grade(model, revision, tasks, reps, ckpt, room, guard)
 
 
 @app.function(image=with_sources(base.pip_install("huggingface-hub==1.33.0")), timeout=3600,

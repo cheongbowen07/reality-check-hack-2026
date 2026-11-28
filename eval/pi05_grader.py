@@ -26,8 +26,6 @@ from expert.planner.rc_scene import RcScene
 from expert.planner.skills import goal_script
 from expert.planner.variants import task
 
-from eval.plan import PUBLIC_TASKS
-
 END_REASONS = ("success", "steps", "act_budget", PROTECTIVE_STOP)
 
 
@@ -171,18 +169,25 @@ def summarize(rows):
     }
 
 
-def validate_expert():
-    task_id = PUBLIC_TASKS[0]
+def validate_expert(task_id, compare_recorder=False):
     engine = LocalEngine(task_id)
-    row = repetition(engine, LocalPolicy(ExpertPolicy(engine.env)), task_id, 0, 1, "public")
-    with TemporaryDirectory() as temp:
-        output = Path(temp) / "recorder"
-        record(task_id, [0], output, profile="public", action="target")
-        recorder_rollout = json.loads((output / "meta" / "episodes_extra.jsonl").read_text())
-    result = {"scorer": SCORER, "grader": row, "recorder_rollout": recorder_rollout}
-    print(json.dumps(result), flush=True)
-    if recorder_rollout["error"] or row["failure_code"] or row["success"] != recorder_rollout["success"] or not (
-        row["steps"] == recorder_rollout["steps"] and round(row["score"], 2) == recorder_rollout["score"]
-    ):
-        raise RuntimeError("expert validation did not match the recorder")
-    return result
+    policy = LocalPolicy(ExpertPolicy(engine.env))
+    rows = []
+    for seed in range(4):
+        row = repetition(engine, policy, task_id, seed, seed + 1, "public")
+        print(json.dumps({"task": task_id, **row}), flush=True)
+        rows.append(row)
+    recorder_rollout = None
+    if compare_recorder:
+        with TemporaryDirectory() as temp:
+            output = Path(temp) / "recorder"
+            record(task_id, [0], output, profile="public", action="target")
+            recorder_rollout = json.loads((output / "meta" / "episodes_extra.jsonl").read_text())
+        row = rows[0]
+        if (recorder_rollout["error"] or row["failure_code"] or row["success"] != recorder_rollout["success"]
+                or row["steps"] != recorder_rollout["steps"] or round(row["score"], 2) != recorder_rollout["score"]):
+            raise RuntimeError(f"{task_id} seed 0: expert validation did not match the recorder")
+    successes = [row for row in rows if row["success"]]
+    if not successes or any(row["score"] < 70 for row in successes):
+        raise RuntimeError(f"{task_id}: expected expert successes scoring 70 or higher")
+    return {"task": task_id, "scorer": SCORER, "grader": rows, "recorder_rollout": recorder_rollout}

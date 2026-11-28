@@ -35,9 +35,10 @@ authorized local task pack exposing `profiles/eval.json` is available, set
 the rest `public`. The first repetition uses `eval`; the secret judged assignment
 is not known. No submissions are made.
 
-The validation runs the original planner in the shared judged repetition loop
-on the public profile at seed 0, then compares its outcome, steps and rounded
-score to `datagen/mujoco_record.py --action target` on the same engine. The full
+The validation runs the updated planner (`4c7e8a7`) in the shared judged
+repetition loop on both public tasks at seeds 0–3, then compares the
+`bolt_to_tray` seed 0 outcome, steps and rounded score to
+`datagen/mujoco_record.py --action target` on the same engine. The full
 diagnostic results and the estimates are saved to the
 `rc-eval` Modal volume. The reported cost uses measured worker time and the
 assigned GPU, CPU and memory rates (not image builds or queues). The report
@@ -52,8 +53,9 @@ measurement. The default scoring profiles are unchanged.
 
 To grade a training checkpoint without Hugging Face, pass `--ckpt` instead of
 `--model`. The GPU workers mount `rc-train` read-only and load that directory
-without copying its weights to Hugging Face. The results record the checkpoint
-path. For example:
+without copying its weights to Hugging Face. Checkpoint grades use the
+`b72a14a` guarded adapter, as do Hugging Face model grades with `--guard`.
+The results record the checkpoint path and whether the guard was used. For example:
 
 ```sh
 modal run eval/modal_eval_pi05.py --ckpt rc-train:/ckpt/runs/pi05-smoke3/checkpoints/000050/pretrained_model
