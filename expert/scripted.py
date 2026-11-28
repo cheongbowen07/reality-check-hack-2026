@@ -23,6 +23,7 @@ from rc_engine.tasks.tabletop import TabletopEnv
 NJ = 6
 STEP_CLAMP = 0.05          # rad per 50 ms step, the engine's clamp
 PINCH = 0.082              # pinch point below the gripperframe site, along its z (measured from the pads)
+LEAN_DEPTHS = (0.075, 0.03, 0.06, 0.09)  # grasp depth down a leaning bolt's shank, one per attempt
 VMAX = 0.012               # m per step of the commanded pinch point (0.24 m/s)
 OPEN, CLOSED = 1.0, 0.0
 
@@ -120,7 +121,7 @@ class Expert:
         self.kin = Kinematics(env)
 
     # ---------------------------------------------------------------- planning
-    def grasp_for(self, name: str, ref_yaw: float) -> tuple[np.ndarray, np.ndarray, str]:
+    def grasp_for(self, name: str, ref_yaw: float, attempt: int = 0) -> tuple[np.ndarray, np.ndarray, str]:
         """World pinch point, gripper rotation and grasp kind to pick up part `name`."""
         part = self.env.task.part(name).part
         if part.shape == "bolt":
@@ -130,7 +131,7 @@ class Expert:
                 top = pts["tip"] if pts["tip"][2] > pts["head"][2] else pts["head"]
                 down = pts["centre"] - top
                 down /= np.linalg.norm(down)
-                g = top + down * 0.03
+                g = top + down * (LEAN_DEPTHS[attempt % len(LEAN_DEPTHS)] if down[2] >= -0.95 else 0.03)
                 if down[2] < -0.95:
                     return g, rot_down(ref_yaw), "vertical"
                 # leaning: approach along the shank, fingers across it, horizontal
@@ -214,7 +215,7 @@ class Expert:
         env, name = self.env, self.name
         ref_yaw = math.atan2(self.R[1, 1], self.R[0, 1])
         for attempt in range(self.MAX_ATTEMPTS):
-            g_pos, R_g, kind = self.grasp_for(name, ref_yaw)
+            g_pos, R_g, kind = self.grasp_for(name, ref_yaw, attempt)
             kinds.append(kind)
             hold_g, self.free_g = (OPEN, CLOSED) if kind == "inside" else (CLOSED, OPEN)
             approach = R_g[:, 2]
