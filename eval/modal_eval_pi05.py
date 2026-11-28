@@ -20,7 +20,9 @@ PACK = Path(os.environ.get("RC_PRACTICE_PACK", ROOT.parent / "reality-check-prac
 ENGINE = PACK / "engine"
 RUNNER = PACK / "runner"
 TASK_PACK = os.environ.get("RC_EVAL_TASK_PACK")
+SCHEDULE_JOB = os.environ.get("RC_EVAL_SCHEDULE_JOB", "")
 MOUNT = Path("/results")
+TRAIN_PATH = "/ckpt"
 CPU, MEMORY_MIB = 4, 24576
 GPU = "L40S"
 WORKER_RATE = 0.000542 + CPU * 0.0000131 + (MEMORY_MIB / 1024) * 0.00000222
@@ -57,22 +59,33 @@ def with_sources(image):
 
 app = modal.App("rc-eval-pi05")
 volume = modal.Volume.from_name("rc-eval", create_if_missing=True)
+train_volume = modal.Volume.from_name("rc-train").with_mount_options(read_only=True)
 
 
 @app.function(image=with_sources(base.pip_install("lerobot[pi]==0.7.0")),
               gpu=GPU, cpu=CPU, memory=MEMORY_MIB, timeout=3600, single_use_containers=True,
-              secrets=[modal.Secret.from_name("hf-token")])
-def grade_task(task_id, seeds, model, revision):
+              secrets=[modal.Secret.from_name("hf-token")], volumes={TRAIN_PATH: train_volume})
+def grade_task(task_id, seeds, model, revision, ckpt):
     # Triton's native extension must load before the software renderer's LLVM.
     import_module("triton")
-    from huggingface_hub import snapshot_download
 
     from eval.pi05_grader import grade
 
     start = time.monotonic()
-    snapshot = snapshot_download(repo_id=model, revision=revision, token=os.environ["HF_TOKEN"])
-    os.environ["RC_WEIGHTS_DIR"] = snapshot
-    print(f"{task_id}: downloaded {model}@{Path(snapshot).name} in {time.monotonic() - start:.1f}s", flush=True)
+    if ckpt:
+        from eval.checkpoints import checkpoint_path, ready_checkpoint
+
+        snapshot = checkpoint_path(ckpt).resolve()
+        if not snapshot.is_relative_to(TRAIN_PATH) or not ready_checkpoint(snapshot):
+            raise ValueError(f"Checkpoint is missing or incomplete: {ckpt}")
+        print(f"{task_id}: using {ckpt}", flush=True)
+    else:
+        from huggingface_hub import snapshot_download
+
+        snapshot = Path(snapshot_download(repo_id=model, revision=revision, token=os.environ["HF_TOKEN"]))
+        revision = snapshot.name
+        print(f"{task_id}: downloaded {model}@{revision} in {time.monotonic() - start:.1f}s", flush=True)
+    os.environ["RC_WEIGHTS_DIR"] = str(snapshot)
 
     def policy_factory():
         from policy.pi05_rc import Policy
@@ -82,7 +95,7 @@ def grade_task(task_id, seeds, model, revision):
         return policy
 
     report = grade(task_id, seeds, policy_factory, pack="/opt/task-packs" if Path("/opt/task-packs").exists() else None)
-    return {**report, "revision": Path(snapshot).name, "worker_seconds": time.monotonic() - start}
+    return {**report, "revision": revision or None, "worker_seconds": time.monotonic() - start}
 
 
 @app.function(image=with_sources(base.pip_install("lerobot==0.4.4")), cpu=CPU, memory=8192, timeout=1200)
@@ -104,12 +117,15 @@ def save_result(run_id, report):
     return f"rc-eval:/{output.name}"
 
 
-def run_grade(model, revision="", tasks="", reps=0):
+def run_grade(model="", revision="", tasks="", reps=0, ckpt=""):
+    from eval.checkpoints import TRAIN_PREFIX, checkpoint_path, checkpoint_run_id
     from eval.plan import estimate, jobs
 
+    if bool(model) == bool(ckpt) or (ckpt and revision):
+        raise ValueError("Supply exactly one of --model or --ckpt; --revision only applies to --model")
     plan = jobs(tasks, reps)
     start = time.monotonic()
-    if not revision:
+    if model and not revision:
         # Pin one revision for the entire parallel run, even if the model's branch moves mid-run.
         from urllib.parse import quote
         from urllib.request import Request, urlopen
@@ -119,10 +135,13 @@ def run_grade(model, revision="", tasks="", reps=0):
         with urlopen(Request(f"https://huggingface.co/api/models/{quote(model, safe='/')}", headers=headers),
                      timeout=30) as response:
             revision = json.load(response)["sha"]
-    print(f"Running {model}@{revision}: {len(plan)} tasks, {sum(len(seeds) for _, seeds in plan)} repetitions",
+    if ckpt:
+        ckpt = f"{TRAIN_PREFIX}{checkpoint_path(ckpt)}"
+    print(f"Running {ckpt or f'{model}@{revision}'}: {len(plan)} tasks, {sum(len(seeds) for _, seeds in plan)} repetitions",
           flush=True)
-    run_id = f"pi05-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}"
-    results = list(grade_task.starmap((task_id, seeds, model, revision) for task_id, seeds in plan))
+    run_id = (checkpoint_run_id(ckpt) if ckpt and not tasks and not reps else
+              f"pi05-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}")
+    results = list(grade_task.starmap((task_id, seeds, model, revision, ckpt) for task_id, seeds in plan))
     revisions = {r["revision"] for r in results}
     if len(revisions) != 1:
         raise RuntimeError(f"workers used different HF revisions: {sorted(revisions)}")
@@ -136,6 +155,8 @@ def run_grade(model, revision="", tasks="", reps=0):
         "wall_seconds": elapsed, "worker_seconds": worker_seconds, "approx_compute_cost_usd": cost,
         "gpu": GPU, "cpu_cores": CPU, "memory_mib": MEMORY_MIB, "tasks": results,
     }
+    if ckpt:
+        report["ckpt"] = ckpt
     path = save_result.remote(run_id, report)
     print(f"\n{'Task':<40} {'Reps':>4} {'Mean score':>10} {'Success':>8} {'Act ms/call':>11} "
           "End reasons (success/steps/act_budget/protective_stop); stop limits")
@@ -156,19 +177,42 @@ def run_grade(model, revision="", tasks="", reps=0):
 
 
 @app.local_entrypoint()
-def main(model: str, revision: str = "", tasks: str = "", reps: int = 0):
-    run_grade(model, revision, tasks, reps)
+def main(model: str = "", revision: str = "", tasks: str = "", reps: int = 0, ckpt: str = "", job: str = ""):
+    if job:
+        if model or revision or tasks or reps or ckpt:
+            raise ValueError("--job runs the full grade and cannot be combined with other options")
+        call_id = scan_latest.remote(job)
+        if call_id:
+            modal.FunctionCall.from_id(call_id).get()
+        return
+    run_grade(model, revision, tasks, reps, ckpt)
 
 
-if SCHEDULE_MODEL := os.environ.get("RC_EVAL_SCHEDULE_MODEL"):
-    @app.function(
-        image=with_sources(base),
-        schedule=modal.Period(minutes=20),
-        env={"RC_EVAL_SCHEDULE_MODEL": SCHEDULE_MODEL,
-             "RC_EVAL_SCHEDULE_REVISION": os.environ.get("RC_EVAL_SCHEDULE_REVISION", "")},
-        secrets=[modal.Secret.from_name("hf-token")],
-        max_containers=1,
-        timeout=7200,
-    )
-    def grade_every_20_minutes():
-        return run_grade(os.environ["RC_EVAL_SCHEDULE_MODEL"], os.environ["RC_EVAL_SCHEDULE_REVISION"])
+@app.function(image=with_sources(base), max_containers=1, timeout=7200)
+def grade_checkpoint(ckpt):
+    return run_grade(ckpt=ckpt)
+
+
+@app.function(
+    image=with_sources(base),
+    volumes={TRAIN_PATH: train_volume, str(MOUNT): volume.with_mount_options(read_only=True)},
+    schedule=modal.Period(minutes=20) if SCHEDULE_JOB else None,
+    env={"RC_EVAL_SCHEDULE_JOB": SCHEDULE_JOB},
+    max_containers=1,
+)
+def scan_latest(job: str = ""):
+    from eval.checkpoints import latest_ungraded
+
+    stats = grade_checkpoint.get_current_stats()
+    if stats.backlog or stats.num_running_inputs:
+        print("previous grade still running; skipping", flush=True)
+        return None
+    train_volume.reload()
+    volume.reload()
+    ckpt = latest_ungraded(job or SCHEDULE_JOB, Path(TRAIN_PATH), MOUNT)
+    if ckpt is None:
+        print("nothing new", flush=True)
+        return None
+    call = grade_checkpoint.spawn(ckpt)
+    print(f"Grading {ckpt}: {call.object_id}", flush=True)
+    return call.object_id

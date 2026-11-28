@@ -1,5 +1,6 @@
 import pytest
 
+from eval.checkpoints import REQUIRED_FILES, checkpoint_path, checkpoint_run_id, latest_ungraded
 from eval.pi05_grader import summarize
 from eval.plan import ALL_TASKS, PUBLIC_TASKS, estimate, jobs
 from expert.planner.variants import VARIANTS, task
@@ -42,3 +43,31 @@ def test_latency_is_weighted_by_calls():
         "end_reason_counts": {"success": 1, "steps": 0, "act_budget": 0, "protective_stop": 1},
         "protective_stop_by_limit": {"speed:tcp": 1},
     }
+
+
+def test_checkpoint_path_is_relative_to_training_volume():
+    path = checkpoint_path("rc-train:/ckpt/runs/job/checkpoints/000050/pretrained_model")
+    assert str(path) == "/ckpt/runs/job/checkpoints/000050/pretrained_model"
+    assert checkpoint_path("rc-train:/runs/job/checkpoints/000050/pretrained_model") == path
+    for invalid in ("other:/ckpt/job", "rc-train:/ckpt/../../tmp", "rc-train:/ckpt"):
+        with pytest.raises(ValueError):
+            checkpoint_path(invalid)
+
+
+def test_latest_ungraded_numeric_complete_checkpoints(tmp_path):
+    train, results = tmp_path / "train", tmp_path / "results"
+    results.mkdir()
+    for parent, step in (("job", "99"), ("runs/job", "100"), ("runs/job", "200")):
+        path = train / parent / "checkpoints" / step / "pretrained_model"
+        (path / "tokenizer").mkdir(parents=True)
+        if step != "200":
+            for name in REQUIRED_FILES:
+                (path / name).touch()
+    (train / "runs/job/checkpoints/last").symlink_to("100", target_is_directory=True)
+
+    for expected in ("rc-train:/ckpt/runs/job/checkpoints/100/pretrained_model",
+                     "rc-train:/ckpt/job/checkpoints/99/pretrained_model"):
+        assert latest_ungraded("job", train, results) == expected
+        (results / f"{checkpoint_run_id(expected)}.json").touch()
+    assert latest_ungraded("job", train, results) is None
+    assert latest_ungraded("missing", train, results) is None

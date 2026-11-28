@@ -42,11 +42,24 @@ diagnostic results and the estimates are saved to the
 `rc-eval` Modal volume. The reported cost estimates measured worker time at
 Modal's posted L40S, requested CPU and memory rates (not image builds or queues).
 
-To enable 20-minute grading, deploy the same private Modal app with a model
-repo set at deploy time. It resolves the repo's current revision for each run
-unless you also set `RC_EVAL_SCHEDULE_REVISION` to pin one commit. Stop the Modal
-app to disable the recurring GPU runs.
+To grade a training checkpoint without Hugging Face, pass `--ckpt` instead of
+`--model`. The GPU workers mount `rc-train` read-only and load that directory
+without copying its weights to Hugging Face. The results record the checkpoint
+path. For example:
 
 ```sh
-RC_EVAL_SCHEDULE_MODEL=your-org/your-checkpoint modal deploy eval/modal_eval_pi05.py
+modal run eval/modal_eval_pi05.py --ckpt rc-train:/ckpt/runs/pi05-smoke3/checkpoints/000050/pretrained_model
+```
+
+Use `--job` to grade the newest completed numeric checkpoint not yet graded
+for a training job. It looks under `/ckpt/<job>/checkpoints` and the current
+trainer's `/ckpt/runs/<job>/checkpoints`. It prints `nothing new` if all
+visible checkpoints already have a full result in `rc-eval`. Partial runs
+with `--tasks` or `--reps` do not count. To run the same check every 20 minutes,
+deploy the private Modal app with `RC_EVAL_SCHEDULE_JOB`. Each tick skips when
+the previous scheduled grade is still running. Stop the app to disable it.
+
+```sh
+modal run eval/modal_eval_pi05.py --job your-training-job
+RC_EVAL_SCHEDULE_JOB=your-training-job modal deploy eval/modal_eval_pi05.py
 ```
