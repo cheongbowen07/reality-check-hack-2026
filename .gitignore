@@ -33,3 +33,6 @@ weights/
 *.pt
 *.safetensors
 *.ckpt
+
+# Recorded datasets live on Hugging Face, not in git
+data/

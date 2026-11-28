@@ -274,16 +274,18 @@ class Expert:
         return True
 
     def _step(self, dq: np.ndarray, grip: float) -> bool:
+        before = self.obs
         self.last = self.env.step(JointDelta(tuple(float(v) for v in dq), grip))
+        self.obs = self.last.obs
         self.steps += 1
-        if self.recorder is not None:
-            self.recorder(self.last, dq, grip)
+        if self.recorder is not None:  # (observation the action was chosen from, joint step sent, gripper)
+            self.recorder(before, np.asarray(dq, dtype=float), grip)
         return not (self.last.done or self.steps >= self.max_steps)
 
     # ---------------------------------------------------------------- one episode
     def run(self, seed: int, max_steps: int = 1200, verbose: bool = False, recorder=None) -> dict:
         env = self.env
-        env.reset(seed)
+        self.obs = env.reset(seed)
         self.kin = Kinematics(env)  # a reset can swap in another scene (model and data) for this seed
         self.verbose, self.recorder, self.max_steps = verbose, recorder, max_steps
         self.steps, self.last = 0, None
