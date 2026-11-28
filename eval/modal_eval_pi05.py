@@ -14,8 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from eval.plan import estimate, jobs
-
 PACK = Path(os.environ.get("RC_PRACTICE_PACK", ROOT.parent))
 ENGINE = Path(os.environ.get("RC_PACK_ENGINE", PACK / "engine"))
 RUNNER = PACK / "runner"
@@ -99,6 +97,8 @@ def save_result(run_id, report):
 
 @app.local_entrypoint()
 def main(model: str, revision: str = "", tasks: str = "", reps: int = 0):
+    from eval.plan import estimate, jobs
+
     plan = jobs(tasks, reps)
     start = time.monotonic()
     if not revision:
