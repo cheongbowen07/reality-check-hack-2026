@@ -25,8 +25,9 @@ MOUNT = Path("/results")
 TRAIN_PATH = "/ckpt"
 CPU, MEMORY_MIB = 8, 24576
 GPUS = ["A10G", "L40S"]
-GPU_RATES = {"A10G": 0.000306, "L40S": 0.000542}
-CPU_MEMORY_RATE = CPU * 0.0000131 + (MEMORY_MIB / 1024) * 0.00000222
+CHECKPOINT_CPU, CHECKPOINT_MEMORY_MIB = 16, 32768
+CHECKPOINT_GPUS = ["H100", "L40S"]
+GPU_RATES = {"A10G": 0.000306, "L40S": 0.000542, "H100": 0.001097}
 HF_CHECKPOINT_REPO = "cheongbowen07/pi05-rc-ft1"
 GEMMA_NOTICE = """NOTICE
 
@@ -71,12 +72,24 @@ def with_sources(image):
 app = modal.App("rc-eval-pi05")
 volume = modal.Volume.from_name("rc-eval", create_if_missing=True)
 train_volume = modal.Volume.from_name("rc-train").with_mount_options(read_only=True)
+policy_image = with_sources(base.pip_install("lerobot[pi]==0.7.0"))
 
 
-@app.function(image=with_sources(base.pip_install("lerobot[pi]==0.7.0")),
+@app.function(image=policy_image,
               gpu=GPUS, cpu=CPU, memory=MEMORY_MIB, timeout=3600, single_use_containers=True,
               secrets=[modal.Secret.from_name("hf-token")], volumes={TRAIN_PATH: train_volume})
 def grade_task(task_id, seeds, offset, model, revision, ckpt, room, guard, submitted_at):
+    return _grade_task(task_id, seeds, offset, model, revision, ckpt, room, guard, submitted_at)
+
+
+@app.function(image=policy_image, gpu=CHECKPOINT_GPUS, cpu=CHECKPOINT_CPU, memory=CHECKPOINT_MEMORY_MIB,
+              timeout=3600, single_use_containers=True, env={"LP_NUM_THREADS": str(CHECKPOINT_CPU)},
+              volumes={TRAIN_PATH: train_volume})
+def grade_checkpoint_rep(task_id, seeds, offset, model, revision, ckpt, room, guard, submitted_at):
+    return _grade_task(task_id, seeds, offset, model, revision, ckpt, room, guard, submitted_at)
+
+
+def _grade_task(task_id, seeds, offset, model, revision, ckpt, room, guard, submitted_at):
     start = time.monotonic()
     queue_startup_seconds = max(0, time.time() - submitted_at)
     # Triton's native extension must load before the software renderer's LLVM.
@@ -114,7 +127,7 @@ def grade_task(task_id, seeds, offset, model, revision, ckpt, room, guard, submi
     from torch import cuda
 
     device = cuda.get_device_name()
-    gpu = "A10G" if "A10" in device else "L40S"
+    gpu = "A10G" if "A10" in device else next(name for name in ("H100", "L40S") if name in device)
     return {**report, "revision": revision or None, "worker_seconds": time.monotonic() - start,
             "queue_startup_seconds": queue_startup_seconds, "weight_setup_seconds": weight_setup_seconds, "gpu": gpu}
 
@@ -177,8 +190,10 @@ def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room="", guard=F
     run_id = (checkpoint_run_id(ckpt) if ckpt and not tasks and not reps and not room else
               f"pi05-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid4().hex[:8]}")
     submitted_at = time.time()
-    workers = list(grade_task.starmap((task_id, seeds, offset, model, revision, ckpt, room, guard, submitted_at)
-                                     for task_id, seeds, offset in workers_plan))
+    worker = grade_checkpoint_rep if parallel else grade_task
+    cpu, memory = (CHECKPOINT_CPU, CHECKPOINT_MEMORY_MIB) if parallel else (CPU, MEMORY_MIB)
+    workers = list(worker.starmap((task_id, seeds, offset, model, revision, ckpt, room, guard, submitted_at)
+                                  for task_id, seeds, offset in workers_plan))
     revisions = {r["revision"] for r in workers}
     if len(revisions) != 1:
         raise RuntimeError(f"workers used different HF revisions: {sorted(revisions)}")
@@ -188,13 +203,14 @@ def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room="", guard=F
     public_mean = sum(means[t] for t in PUBLIC_TASKS) / len(PUBLIC_TASKS) if set(PUBLIC_TASKS) <= means.keys() else None
     elapsed = time.monotonic() - start
     worker_seconds = sum(r["worker_seconds"] for r in workers)
-    cost = sum(r["worker_seconds"] * (GPU_RATES[r["gpu"]] + CPU_MEMORY_RATE) for r in workers)
+    cpu_memory_rate = cpu * 0.0000131 + (memory / 1024) * 0.00000222
+    cost = sum(r["worker_seconds"] * (GPU_RATES[r["gpu"]] + cpu_memory_rate) for r in workers)
     report = {
         "model": model, "revision": revisions.pop(), "bundle_commit": PACK_COMMIT,
         "scorer": "engine-v2", "estimate": score, "public_mean": public_mean, "guarded": guard,
         "worker_mode": "per_repetition" if parallel else "per_task",
         "wall_seconds": elapsed, "worker_seconds": worker_seconds, "approx_compute_cost_usd": cost,
-        "gpus": sorted({r["gpu"] for r in workers}), "cpu_cores": CPU, "memory_mib": MEMORY_MIB, "tasks": results,
+        "gpus": sorted({r["gpu"] for r in workers}), "cpu_cores": cpu, "memory_mib": memory, "tasks": results,
         "room": room or None, "tcp_force_limit_n": 150, "tcp_force_scene_matches_real_cell": room == "real_cell",
     }
     if ckpt:

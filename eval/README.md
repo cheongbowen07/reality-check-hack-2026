@@ -61,7 +61,8 @@ The results record the checkpoint path and whether the guard was used. For examp
 modal run eval/modal_eval_pi05.py --ckpt rc-train:/ckpt/runs/pi05-smoke3/checkpoints/000050/pretrained_model
 ```
 
-Checkpoint grades run one worker per repetition, subject to GPU availability.
+Checkpoint grades run one worker per repetition, with H100 preferred and
+L40S fallback. Each worker keeps CPU MuJoCo rendering and uses 16 CPU threads.
 Pass `--sequential` to use one worker per task instead. To prioritize the
 eight public repetitions, pass `--tasks bolt_to_tray,bolt_and_nut_to_fixture`
 without changing the repetition counts. This prints the public mean, not
