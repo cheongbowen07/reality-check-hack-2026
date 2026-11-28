@@ -1,0 +1,306 @@
+{
+ "about": "Blind hidden-style paraphrases (written without reading the parser or the existing pools' rules), one scene per task type with its intended goals. Part xy are world metres; the tray is at the nominal fixture's tray.",
+ "tray_xy": [0.594, 0.0825],
+ "scenes": [
+  {"id": "tray_bolt", "parts": [["bolt", "bolt_m30x100", 0.65, -0.33]], "clutter": ["nut_m12", "nut_m16", "nut_m20", "nut_m24"],
+   "goals": [["bolt", "tray", "", ""]],
+   "instructions": [
+    "Grab the bolt and drop it in the tray.",
+    "Take the bolt and put it into the tray.",
+    "Transfer the bolt into the tray.",
+    "Get the bolt into the tray.",
+    "Please place the bolt inside the tray.",
+    "Lift the bolt off the table and set it in the tray.",
+    "Pick the bolt up, then lay it in the tray.",
+    "The bolt goes in the tray.",
+    "Deposit the bolt in the tray.",
+    "Move only the bolt: put it in the tray and leave the nuts where they are."
+   ]},
+  {"id": "tray_washer", "parts": [["washer", "washer_m33", 0.66, -0.30]], "clutter": ["nut_m12", "nut_m16", "nut_m20", "nut_m24"],
+   "goals": [["washer", "tray", "", ""]],
+   "instructions": [
+    "Grab the washer and drop it in the tray.",
+    "Take the large washer and put it into the tray.",
+    "Transfer the washer to the tray.",
+    "Slide the washer off the table and into the tray.",
+    "Lay the washer flat in the tray.",
+    "The washer belongs in the tray; put it there.",
+    "Pick up the big washer and leave it in the tray.",
+    "Stow the washer in the tray.",
+    "Place the M33 washer in the tray."
+   ]},
+  {"id": "public_fixture", "parts": [["small_bolt", "bolt_m16x50", 0.634, -0.29], ["large_bolt", "bolt_m24x70", 0.634, -0.48], ["nut", "nut_m30", 0.80, -0.21]],
+   "clutter": ["washer_m12", "washer_m16", "washer_m20"],
+   "goals": [["small_bolt", "bore_m16", "", ""], ["nut", "hex_m30", "", ""]],
+   "instructions": [
+    "Take the smaller bolt and push it into the hole of its size, then drop the nut into the hex pocket of its size.",
+    "Put the short bolt into its hole and the nut into its pocket.",
+    "First the smaller bolt goes into the matching hole; after that, seat the nut in its matching hex pocket.",
+    "Insert the M16 bolt into its hole and place the nut in the hex pocket that fits it.",
+    "Slot the smaller of the two bolts into the hole sized for it, and press the nut into the right hex pocket.",
+    "Seat the nut in the hex pocket for its size, then insert the smaller bolt into the hole for its size.",
+    "Fit the shorter bolt into the correct hole and the nut into the correct hex pocket.",
+    "Using the smaller bolt, fill the matching hole; then put the nut into its matching pocket.",
+    "Place the bolt closest to the tray in its hole, and the nut in its hex pocket.",
+    "Insert the smaller bolt into its hole, leave the longer bolt on the table, and seat the nut in its pocket.",
+    "Put the nut where it fits on the fixture, then the smaller bolt where it fits."
+   ]},
+  {"id": "bolt_m24_hole", "parts": [["bolt", "bolt_m24x70", 0.634, -0.29]], "clutter": ["washer_m12", "washer_m16", "washer_m20"],
+   "goals": [["bolt", "bore_m24", "", ""]],
+   "instructions": [
+    "Push the bolt into the hole that fits it.",
+    "Slot the bolt into its matching hole on the fixture.",
+    "Stand the bolt upright in the hole of the right size.",
+    "Put the bolt head-up into the correctly sized hole.",
+    "Drop the bolt into its hole, head up.",
+    "Insert the M24 bolt into the M24 hole.",
+    "Find the hole that matches the bolt and insert the bolt into it.",
+    "Fit the bolt into the fixture hole that matches its diameter."
+   ]},
+  {"id": "bolt_m30_hole", "parts": [["bolt", "bolt_m30x100", 0.634, -0.29]], "clutter": ["washer_m12", "washer_m16", "washer_m20"],
+   "goals": [["bolt", "bore_m30", "", ""]],
+   "instructions": [
+    "Insert the bolt into the biggest hole.",
+    "Put the long bolt in the hole that fits it.",
+    "Slide the bolt into its hole on the fixture so it stands head-up.",
+    "Seat the bolt in the largest hole on the fixture.",
+    "Place the bolt into the matching hole.",
+    "Insert the M30 bolt into its hole."
+   ]},
+  {"id": "nut_tray", "parts": [["nut", "nut_m30", 0.66, -0.28]], "clutter": ["washer_m12", "washer_m16", "washer_m20"],
+   "goals": [["nut", "tray", "", ""]],
+   "instructions": [
+    "Grab the nut and drop it into the tray.",
+    "Put the nut in the tray, not in a pocket.",
+    "Move the hex nut over to the tray.",
+    "Take the nut to the tray and release it there.",
+    "The nut should end up in the tray.",
+    "Pick up the big nut and place it in the tray.",
+    "Transfer the nut into the tray."
+   ]},
+  {"id": "two_nuts_pockets", "parts": [["small_nut", "nut_m24", 0.80, -0.21], ["large_nut", "nut_m36", 0.634, -0.29]], "clutter": ["washer_m12", "washer_m16", "washer_m20"],
+   "goals": [["small_nut", "hex_m24", "", ""], ["large_nut", "hex_m36", "", ""]],
+   "instructions": [
+    "Put each of the two nuts into the hex pocket of its size.",
+    "Seat both nuts in their pockets.",
+    "Drop the small nut into its pocket, then the big nut into its pocket.",
+    "Place the larger nut in its matching hex pocket and the smaller nut in its matching hex pocket.",
+    "Fit the two nuts into the hex pockets that suit them.",
+    "Put the M24 nut and the M36 nut into their matching pockets.",
+    "Nest each nut flat in the pocket that matches it.",
+    "Seat the bigger nut first, then the smaller one, each in its own hex pocket."
+   ]},
+  {"id": "washer_tray_bolt_hole", "parts": [["washer", "washer_m33", 0.634, -0.30], ["bolt", "bolt_m16x50", 0.634, -0.47]], "clutter": ["nut_m12", "nut_m16"],
+   "goals": [["washer", "tray", "", ""], ["bolt", "bore_m16", "", ""]],
+   "instructions": [
+    "Drop the washer into the tray, then insert the bolt into its matching hole.",
+    "Put the bolt into the hole that fits it and the washer into the tray.",
+    "The washer goes to the tray and the bolt goes into its hole.",
+    "First put the washer in the tray. Then seat the bolt in the hole of its size.",
+    "Place the washer in the tray; insert the bolt into the small hole.",
+    "Move the washer into the tray and stand the bolt in its hole.",
+    "Insert the bolt into its hole, and then put the washer in the tray.",
+    "Tray for the washer, matching hole for the bolt."
+   ]},
+  {"id": "bolt_m30_nut_m24", "parts": [["bolt", "bolt_m30x100", 0.634, -0.29], ["nut", "nut_m24", 0.80, -0.21]], "clutter": ["washer_m12", "washer_m16", "washer_m20"],
+   "goals": [["bolt", "bore_m30", "", ""], ["nut", "hex_m24", "", ""]],
+   "instructions": [
+    "Insert the bolt into the hole of its size and press the nut into the hex pocket of its size.",
+    "Put the bolt in its hole, then drop the nut in its pocket.",
+    "Slot the nut into its matching pocket and the bolt into its matching hole.",
+    "Seat both parts in the fixture: the bolt in its hole and the nut in its pocket.",
+    "Place the nut flat in its hex pocket, then stand the bolt in its hole.",
+    "Fit the bolt and the nut into their matching seats on the fixture.",
+    "Put the M30 bolt in the M30 hole and the M24 nut in the M24 pocket."
+   ]},
+  {"id": "washer_over_m30", "parts": [["washer", "washer_m33", 0.66, -0.30]], "clutter": ["nut_m12", "nut_m16", "nut_m20"],
+   "goals": [["washer", "bore_m30", "", ""]],
+   "instructions": [
+    "Lay the washer flat over the M30 hole.",
+    "Centre the washer over the biggest hole.",
+    "Place the washer on top of the largest hole, lying flat.",
+    "Put the washer down flat so it covers the large hole.",
+    "Cover the M30 hole with the washer.",
+    "Set the washer over the 35 mm hole.",
+    "Rest the washer on the fixture, centred over the widest hole.",
+    "Lay the washer over the hole for the largest bolt."
+   ]},
+  {"id": "washer_over_m24", "parts": [["washer", "washer_m33", 0.66, -0.30]], "clutter": ["nut_m12", "nut_m16", "nut_m20"],
+   "goals": [["washer", "bore_m24", "", ""]],
+   "instructions": [
+    "Lay the washer flat over the M24 hole.",
+    "Place the washer on top of the M24 hole, centred.",
+    "Cover the M24 hole with the washer, lying flat.",
+    "Put the washer over the medium hole.",
+    "Set the washer down over the middle-sized hole."
+   ]},
+  {"id": "washer_on_bolt", "parts": [["bolt", "bolt_m30x100", 0.634, -0.29], ["washer", "washer_m33", 0.634, -0.48]], "clutter": ["nut_m12", "nut_m16", "nut_m20"],
+   "goals": [["washer", "", "bolt", ""]],
+   "instructions": [
+    "Drop the washer over the bolt so it slides down the shank.",
+    "Slip the washer onto the bolt.",
+    "Fit the washer around the standing bolt.",
+    "Put the washer onto the upright bolt.",
+    "Lower the washer over the bolt until it rests on the head.",
+    "Thread the washer over the standing bolt's shank.",
+    "Place the washer on the bolt that is standing on its head."
+   ]},
+  {"id": "bolt_through_washer", "parts": [["bolt", "bolt_m30x100", 0.634, -0.29], ["washer", "washer_m33", 0.634, -0.48]], "clutter": ["nut_m12", "nut_m16", "nut_m20"],
+   "goals": [["washer", "bore_m30", "", ""], ["bolt", "bore_m30", "washer", ""]],
+   "instructions": [
+    "Lay the washer over the bolt's hole, then push the bolt through the washer into the hole.",
+    "First cover the bolt's hole with the washer, then insert the bolt through it.",
+    "Put the washer on the largest hole and then slide the bolt through the washer into that hole.",
+    "Place the washer flat over the M30 hole, then insert the bolt through the washer.",
+    "Insert the bolt into its hole through the washer.",
+    "Set the washer over the matching hole and drop the bolt through it.",
+    "Seat the bolt in its hole with the washer underneath its head."
+   ]},
+  {"id": "bolt_standing_tray", "parts": [["bolt", "bolt_m24x70", 0.65, -0.33]], "clutter": ["nut_m12", "nut_m16", "nut_m20"],
+   "goals": [["bolt", "tray", "", "standing"]],
+   "instructions": [
+    "Stand the bolt upright on its head inside the tray.",
+    "Put the bolt in the tray so that it stands on its head.",
+    "Place the bolt in the tray head-down, shank pointing up.",
+    "Set the bolt on its head in the tray.",
+    "In the tray, stand the bolt up on its head.",
+    "Move the bolt to the tray and leave it standing upright on its head."
+   ]},
+  {"id": "largest_nut_pocket", "parts": [["n24", "nut_m24", 0.634, -0.29], ["n30", "nut_m30", 0.70, -0.40], ["n36", "nut_m36", 0.80, -0.21]], "clutter": ["washer_m12", "washer_m16"],
+   "goals": [["n36", "hex_m36", "", ""]],
+   "instructions": [
+    "Put the biggest nut in its hex pocket.",
+    "Seat the largest of the three nuts in the pocket that matches it.",
+    "Take the widest nut and drop it into its pocket; leave the other nuts alone.",
+    "Only the largest nut moves: seat it in its hex pocket.",
+    "Place the M36 nut into its matching pocket.",
+    "Fit the big nut into the hex pocket of its size.",
+    "Insert the largest nut into the largest hex pocket."
+   ]},
+  {"id": "smallest_nut_pocket", "parts": [["n24", "nut_m24", 0.634, -0.29], ["n30", "nut_m30", 0.70, -0.40], ["n36", "nut_m36", 0.80, -0.21]], "clutter": ["washer_m12", "washer_m16"],
+   "goals": [["n24", "hex_m24", "", ""]],
+   "instructions": [
+    "Put the smallest nut in its hex pocket.",
+    "Seat the littlest of the three nuts in the pocket that fits it.",
+    "Place the smallest nut into the smallest hex pocket.",
+    "Take the M24 nut and seat it in its pocket; don't move the others."
+   ]},
+  {"id": "middle_nut_tray", "parts": [["n24", "nut_m24", 0.634, -0.29], ["n30", "nut_m30", 0.70, -0.40], ["n36", "nut_m36", 0.80, -0.21]], "clutter": ["washer_m12", "washer_m16"],
+   "goals": [["n30", "tray", "", ""]],
+   "instructions": [
+    "Put the medium nut in the tray.",
+    "Drop the middle-sized nut into the tray.",
+    "Move the nut that is neither the largest nor the smallest to the tray.",
+    "Place the M30 nut in the tray and leave the other two where they are."
+   ]},
+  {"id": "three_nuts_pockets", "parts": [["n24", "nut_m24", 0.634, -0.29], ["n30", "nut_m30", 0.70, -0.40], ["n36", "nut_m36", 0.80, -0.21]], "clutter": ["washer_m12", "washer_m16"],
+   "goals": [["n24", "hex_m24", "", ""], ["n30", "hex_m30", "", ""], ["n36", "hex_m36", "", ""]],
+   "instructions": [
+    "Seat all three nuts in their matching hex pockets.",
+    "Put every nut into the pocket of its size.",
+    "Fill each hex pocket with the nut that fits it.",
+    "Place the nuts in their pockets, largest first.",
+    "Drop each of the three nuts into its own hex pocket.",
+    "Fill all three hex pockets with their matching nuts."
+   ]},
+  {"id": "three_bolts_holes", "parts": [["b16", "bolt_m16x50", 0.634, -0.29], ["b24", "bolt_m24x70", 0.66, -0.40], ["b30", "bolt_m30x100", 0.62, -0.48]], "clutter": ["washer_m12", "washer_m16"],
+   "goals": [["b16", "bore_m16", "", ""], ["b24", "bore_m24", "", ""], ["b30", "bore_m30", "", ""]],
+   "instructions": [
+    "Insert all three bolts into their matching holes.",
+    "Put every bolt into the hole of its size.",
+    "Fill each hole with the bolt that fits it.",
+    "Seat the bolts in their holes, smallest first.",
+    "Stand each of the three bolts head-up in its own hole.",
+    "Put the shortest bolt, the medium bolt and the longest bolt into their matching holes."
+   ]},
+  {"id": "two_to_tray", "parts": [["bolt", "bolt_m24x70", 0.65, -0.33], ["nut", "nut_m24", 0.80, -0.21]], "clutter": ["washer_m12", "washer_m16"],
+   "goals": [["bolt", "tray", "", ""], ["nut", "tray", "", ""]],
+   "instructions": [
+    "Put both the bolt and the nut in the tray.",
+    "Drop the bolt into the tray, then the nut as well.",
+    "Move the nut and the bolt to the tray.",
+    "Collect the bolt and the nut in the tray.",
+    "Place the two parts in the tray.",
+    "Put the bolt in the tray. Put the nut in the tray too.",
+    "Clear both parts into the tray."
+   ]},
+  {"id": "smaller_of_m24_m30_hole", "parts": [["target", "bolt_m24x70", 0.634, -0.29], ["other", "bolt_m30x100", 0.634, -0.48]], "clutter": ["washer_m12", "washer_m16", "washer_m20"],
+   "goals": [["target", "bore_m24", "", ""]],
+   "instructions": [
+    "Insert the shorter of the two bolts into its hole.",
+    "Put the smaller bolt in the hole that fits it and leave the bigger one on the table.",
+    "Take the thinner bolt and slot it into its matching hole.",
+    "Only the small bolt goes into the fixture: its own hole.",
+    "Seat the bolt that is not the longer one in its hole.",
+    "Pick the less long bolt and stand it in its hole.",
+    "Of the two bolts, insert the smaller into the hole of its size."
+   ]},
+  {"id": "larger_of_m16_m30_hole", "parts": [["target", "bolt_m30x100", 0.634, -0.29], ["other", "bolt_m16x50", 0.634, -0.48]], "clutter": ["washer_m12", "washer_m16", "washer_m20"],
+   "goals": [["target", "bore_m30", "", ""]],
+   "instructions": [
+    "Insert the longer of the two bolts into its hole.",
+    "Put the bigger bolt in its matching hole; the small one stays put.",
+    "Take the thicker bolt and slot it into the hole that fits it.",
+    "Seat the larger bolt in its hole, not the smaller one.",
+    "Of the two bolts, stand the longest in its hole.",
+    "Place the large bolt into the matching hole and ignore the short bolt."
+   ]},
+  {"id": "middle_bolt_hole", "parts": [["b16", "bolt_m16x50", 0.634, -0.29], ["b24", "bolt_m24x70", 0.66, -0.40], ["b30", "bolt_m30x100", 0.62, -0.48]], "clutter": ["washer_m12", "washer_m16"],
+   "goals": [["b24", "bore_m24", "", ""]],
+   "instructions": [
+    "Insert the medium bolt into its hole.",
+    "Put the middle-sized bolt in the hole that matches it.",
+    "Seat the bolt that is neither the longest nor the shortest in its hole.",
+    "Take the mid-length bolt and slot it into its hole.",
+    "Stand the medium-length bolt head-up in its matching hole."
+   ]},
+  {"id": "four_mixed", "parts": [["short", "bolt_m16x50", 0.654, -0.43], ["long", "bolt_m24x70", 0.864, -0.48], ["nut", "nut_m36", 0.724, 0.26], ["washer", "washer_m33", 0.874, 0.03]], "clutter": [],
+   "goals": [["short", "bore_m16", "", ""], ["nut", "hex_m36", "", ""], ["long", "tray", "", ""], ["washer", "tray", "", ""]],
+   "instructions": [
+    "Insert the shorter bolt into its hole and the nut into its pocket; the longer bolt and the washer go in the tray.",
+    "Put the long bolt and the washer in the tray, then seat the short bolt in its hole and the nut in its hex pocket.",
+    "Seat the small bolt in its matching hole, the nut in its matching pocket, and drop both the big bolt and the washer into the tray.",
+    "Tray: the longer bolt and the washer. Fixture: the shorter bolt in its hole, the nut in its pocket."
+   ]},
+  {"id": "nut_pocket_bolt_tray", "parts": [["nut", "nut_m24", 0.80, -0.21], ["bolt", "bolt_m30x100", 0.634, -0.29]], "clutter": ["washer_m12", "washer_m16"],
+   "goals": [["nut", "hex_m24", "", ""], ["bolt", "tray", "", ""]],
+   "instructions": [
+    "Seat the nut in its hex pocket and drop the bolt in the tray.",
+    "Put the bolt in the tray, not in a hole, and the nut in its matching pocket.",
+    "The nut goes into its pocket; the bolt goes into the tray.",
+    "Drop the bolt into the tray, then press the nut into the hex pocket that fits it.",
+    "Place the nut in the pocket of its size and the bolt in the tray."
+   ]},
+  {"id": "far_bolt_tray", "parts": [["near", "bolt_m16x50", 0.62, -0.12], ["far", "bolt_m30x100", 0.66, -0.45]], "clutter": ["nut_m12", "nut_m16"],
+   "goals": [["far", "tray", "", ""]],
+   "instructions": [
+    "Put the bolt farther from the tray into the tray.",
+    "Move the bolt that is further away from the tray to the tray.",
+    "Take the farthest bolt from the tray and drop it in the tray.",
+    "Place the bolt furthest from the tray in the tray and leave the other bolt alone."
+   ]},
+  {"id": "near_nut_pocket", "parts": [["near", "nut_m30", 0.62, -0.12], ["far", "nut_m24", 0.70, -0.45]], "clutter": ["washer_m12", "washer_m16"],
+   "goals": [["near", "hex_m30", "", ""]],
+   "instructions": [
+    "Seat the nut closest to the tray in its hex pocket.",
+    "Put the nut nearest the tray into its matching pocket.",
+    "Take the nut that is closer to the tray and press it into the pocket that fits it."
+   ]},
+  {"id": "two_bolts_tray_leave_nut", "parts": [["b16", "bolt_m16x50", 0.634, -0.29], ["b30", "bolt_m30x100", 0.62, -0.48], ["nut", "nut_m24", 0.80, -0.21]], "clutter": ["washer_m12"],
+   "goals": [["b16", "tray", "", ""], ["b30", "tray", "", ""]],
+   "instructions": [
+    "Put both bolts in the tray and leave the nut where it is.",
+    "Move the two bolts into the tray; don't touch the nut.",
+    "Drop each bolt into the tray. The nut stays on the table.",
+    "Collect all the bolts in the tray, but not the nut."
+   ]},
+  {"id": "washer_tray_nut_pocket", "parts": [["washer", "washer_m33", 0.634, -0.30], ["nut", "nut_m36", 0.80, -0.21]], "clutter": ["nut_m12", "washer_m16"],
+   "goals": [["washer", "tray", "", ""], ["nut", "hex_m36", "", ""]],
+   "instructions": [
+    "Drop the washer into the tray and seat the nut in its hex pocket.",
+    "Put the nut into the matching pocket, then the washer into the tray.",
+    "The washer goes in the tray and the nut goes in its pocket.",
+    "Place the big nut in its hex pocket and put the washer in the tray."
+   ]}
+ ]
+}
