@@ -1023,7 +1023,7 @@ class Expert:
         # Pressed lightly onto the face, unclamped wide enough that the outer pad lets go, then the inner
         # pad (inside the bore, pressing on the ring's inner edge) steps 4 mm in off that edge before a
         # short lift: otherwise the ring hangs on the inner pad, rises with it and falls off-centre.
-        z = seat.top_z + 0.5 * part.thickness - 0.004
+        z = seat.top_z + 0.5 * part.thickness - 0.001  # (-0.004 shoved the ring off-centre: Q ~1 -> 0.04-0.8)
         target = np.array([seat.xy[0], seat.xy[1], z])
         yield from self._place(name, target, R_part, above=0.05, release_gap=ww + 0.012, retreat=0.0)
         p, R = self.tcp()
