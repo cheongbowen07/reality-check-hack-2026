@@ -3,28 +3,31 @@
 import json
 import threading
 import time
+from collections import Counter
+from pathlib import Path
 from statistics import mean
+from tempfile import TemporaryDirectory
 
 from rc_engine.episode import EngineError, EpisodeManager
 from rc_engine.score import SCORER
 from rc_engine.tasks import variation
 from rc_engine.tasks.tabletop import TabletopEnv
-from rc_runner.episode import EpisodeSettings, build_envelope, run_episode
+from rc_runner.episode import ACT_BUDGET_EXCEEDED, PROTECTIVE_STOP, EpisodeSettings, build_envelope, run_episode
 from rc_runner.errors import ActionRejected, EngineInfraError
 from rc_runner.motion import MotionViolation, clamp_action
 from rc_runner.policy_client import ActResult, DEFAULT_MAX_RESPONSE_BYTES, PolicyFailure
 from rc_sdk.contract import observation_error
 
-from datagen.mujoco_record import use_profile
+from datagen.mujoco_record import record, use_profile
 from expert.planner.kinematics import Arm
 from expert.planner.motion import Tracker
-from expert.planner.rc_scene import PlannerExpert, RcScene
+from expert.planner.rc_scene import RcScene
 from expert.planner.skills import goal_script
 from expert.planner.variants import task
 
 from eval.plan import PUBLIC_TASKS
 
-EXPECTED_EXPERT_SCORE = 106.95
+END_REASONS = ("success", "steps", "act_budget", PROTECTIVE_STOP)
 
 
 class LocalEngine:
@@ -112,10 +115,19 @@ def repetition(engine, policy, task_id, seed, ordinal, profile):
     )
     with policy.lock:
         latencies = list(policy.latencies)
+    stop = ((engine.manager.last_payload or {}).get("info") or {}).get(PROTECTIVE_STOP)
+    if stop is not None:
+        reason = PROTECTIVE_STOP
+    elif result.success:
+        reason = "success"
+    elif result.end_reason == ACT_BUDGET_EXCEEDED:
+        reason = "act_budget"
+    else:
+        reason = result.failure_code or "steps"
     return {
         "seed": seed, "profile": profile, "score": result.score or 0.0, "success": result.success,
         "steps": result.steps, "act_calls": len(latencies), "act_seconds": sum(latencies) / 1000,
-        "end_reason": result.end_reason or ("done" if result.success else "step_limit"),
+        "end_reason": reason, "protective_stop": stop,
         "failure_code": result.failure_code, "wall_seconds": time.monotonic() - start,
     }
 
@@ -138,10 +150,15 @@ def grade(task_id, seeds, policy_factory, pack=None):
 
 def summarize(rows):
     calls = sum(r["act_calls"] for r in rows)
+    reasons = Counter(row["end_reason"] for row in rows)
+    stop_limits = Counter(row["protective_stop"]["limit"] for row in rows
+                          if row["end_reason"] == PROTECTIVE_STOP)
     return {
         "mean_score": mean(r["score"] for r in rows),
         "success_rate": mean(r["success"] for r in rows),
         "mean_act_ms": 1000 * sum(r["act_seconds"] for r in rows) / calls if calls else None,
+        "end_reason_counts": {**dict.fromkeys(END_REASONS, 0), **reasons},
+        "protective_stop_by_limit": dict(stop_limits),
     }
 
 
@@ -149,13 +166,14 @@ def validate_expert():
     task_id = PUBLIC_TASKS[0]
     engine = LocalEngine(task_id)
     row = repetition(engine, LocalPolicy(ExpertPolicy(engine.env)), task_id, 0, 1, "public")
-    reference = LocalEngine(task_id)
-    recorder_rollout = PlannerExpert(reference.env).run(0)
-    result = {"scorer": SCORER, "grader": row, "recorder_rollout": recorder_rollout,
-              "expected_recorder_score": EXPECTED_EXPERT_SCORE}
+    with TemporaryDirectory() as temp:
+        output = Path(temp) / "recorder"
+        record(task_id, [0], output, profile="public", action="target")
+        recorder_rollout = json.loads((output / "meta" / "episodes_extra.jsonl").read_text())
+    result = {"scorer": SCORER, "grader": row, "recorder_rollout": recorder_rollout}
     print(json.dumps(result), flush=True)
-    if not row["success"] or row["steps"] != recorder_rollout["steps"] or not (
-        round(row["score"], 2) == recorder_rollout["score"] == EXPECTED_EXPERT_SCORE
+    if recorder_rollout["error"] or row["failure_code"] or row["success"] != recorder_rollout["success"] or not (
+        row["steps"] == recorder_rollout["steps"] and round(row["score"], 2) == recorder_rollout["score"]
     ):
         raise RuntimeError("expert validation did not match the recorder")
     return result

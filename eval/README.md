@@ -1,8 +1,9 @@
 # pi0.5 score estimator
 
 Install the Modal CLI (Python 3.11+), authenticate to the Modal workspace, and
-unzip the participant bundle next to the repo, or set `RC_PRACTICE_PACK` to the
-directory containing its `engine/` and `runner/`. The workspace needs an
+unzip participant bundle `a4979fcf` into `reality-check-practice-a4979fcf/` next
+to the repo, or set `RC_PRACTICE_PACK` to the directory containing its
+`PUBLISHED_FROM`, `engine/`, and `runner/`. The workspace needs an
 `hf-token` Modal secret with the key `HF_TOKEN`. Set the same environment
 variable locally when resolving a private model's revision.
 
@@ -23,7 +24,10 @@ seeds before treating results as held out.
 
 Each L40S worker downloads the pinned snapshot and runs its task's repetitions
 sequentially. The bundle's engine and judged runner run in-process with CPU
-MuJoCo rendering. The timer covers policy `act()`, not HTTP transport, which
+MuJoCo rendering. An engine protective stop ends the repetition and discards
+the rest of the chunk. The JSON records the engine's exact stop limit, value
+and step; both the JSON and table break down end reasons and stop limits. The
+timer covers policy `act()`, not HTTP transport, which
 is absent here. The bundle does not ship the private judged variation profile;
 the default is the team's `wide` profile from the datagen recorder. If an
 authorized local task pack exposing `profiles/eval.json` is available, set
@@ -32,9 +36,17 @@ the rest `public`. The first repetition uses `eval`; the secret judged assignmen
 is not known. No submissions are made.
 
 The validation runs the original planner in the shared judged repetition loop
-on the public profile at seed 0, then runs the same direct planner rollout used
-by `datagen/mujoco_record.py --action target`. Both scores must round to 106.95;
-the recording mode changes the stored training label, not the action stepped
-in MuJoCo. The full diagnostic results and the estimates are saved to the
+on the public profile at seed 0, then compares its outcome, steps and rounded
+score to `datagen/mujoco_record.py --action target` on the same engine. The full
+diagnostic results and the estimates are saved to the
 `rc-eval` Modal volume. The reported cost estimates measured worker time at
 Modal's posted L40S, requested CPU and memory rates (not image builds or queues).
+
+To enable 20-minute grading, deploy the same private Modal app with a model
+repo set at deploy time. It resolves the repo's current revision for each run
+unless you also set `RC_EVAL_SCHEDULE_REVISION` to pin one commit. Stop the Modal
+app to disable the recurring GPU runs.
+
+```sh
+RC_EVAL_SCHEDULE_MODEL=your-org/your-checkpoint modal deploy eval/modal_eval_pi05.py
+```

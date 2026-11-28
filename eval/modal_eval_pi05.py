@@ -15,8 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-PACK = Path(os.environ.get("RC_PRACTICE_PACK", ROOT.parent))
-ENGINE = Path(os.environ.get("RC_PACK_ENGINE", PACK / "engine"))
+PACK_COMMIT = "a4979fcf6edbb147c6e76ac9f7c1f22112e00589"
+PACK = Path(os.environ.get("RC_PRACTICE_PACK", ROOT.parent / "reality-check-practice-a4979fcf"))
+ENGINE = PACK / "engine"
 RUNNER = PACK / "runner"
 TASK_PACK = os.environ.get("RC_EVAL_TASK_PACK")
 MOUNT = Path("/results")
@@ -38,6 +39,9 @@ base = (
 def with_sources(image):
     if not modal.is_local():
         return image
+    published_from = PACK / "PUBLISHED_FROM"
+    if not published_from.is_file() or published_from.read_text().strip() != PACK_COMMIT:
+        raise ValueError(f"RC_PRACTICE_PACK must point at participant bundle {PACK_COMMIT[:8]}")
     for local, remote in (
         (ENGINE / "rc_engine", "/opt/engine/rc_engine"),
         (RUNNER / "rc_runner", "/opt/runner/rc_runner"),
@@ -81,12 +85,14 @@ def grade_task(task_id, seeds, model, revision):
     return {**report, "revision": Path(snapshot).name, "worker_seconds": time.monotonic() - start}
 
 
-@app.function(image=with_sources(base), cpu=CPU, memory=8192, timeout=1200)
+@app.function(image=with_sources(base.pip_install("lerobot==0.4.4")), cpu=CPU, memory=8192, timeout=1200)
 def validate_planner():
+    import_module("triton")
+
     from eval.pi05_grader import validate_expert
 
-    result = validate_expert()
-    save_result.remote(f"expert-{uuid4().hex[:12]}", result)
+    result = {"bundle_commit": PACK_COMMIT, **validate_expert()}
+    print(f"Results: {save_result.remote(f'expert-{uuid4().hex[:12]}', result)}", flush=True)
     return result
 
 
@@ -98,8 +104,7 @@ def save_result(run_id, report):
     return f"rc-eval:/{output.name}"
 
 
-@app.local_entrypoint()
-def main(model: str, revision: str = "", tasks: str = "", reps: int = 0):
+def run_grade(model, revision="", tasks="", reps=0):
     from eval.plan import estimate, jobs
 
     plan = jobs(tasks, reps)
@@ -126,16 +131,44 @@ def main(model: str, revision: str = "", tasks: str = "", reps: int = 0):
     worker_seconds = sum(r["worker_seconds"] for r in results)
     cost = worker_seconds * WORKER_RATE
     report = {
-        "model": model, "revision": revisions.pop(), "scorer": "engine-v2", "estimate": score,
+        "model": model, "revision": revisions.pop(), "bundle_commit": PACK_COMMIT,
+        "scorer": "engine-v2", "estimate": score,
         "wall_seconds": elapsed, "worker_seconds": worker_seconds, "approx_compute_cost_usd": cost,
         "gpu": GPU, "cpu_cores": CPU, "memory_mib": MEMORY_MIB, "tasks": results,
     }
     path = save_result.remote(run_id, report)
-    print(f"\n{'Task':<40} {'Reps':>4} {'Mean score':>10} {'Success':>8} {'Act ms/call':>11}")
+    print(f"\n{'Task':<40} {'Reps':>4} {'Mean score':>10} {'Success':>8} {'Act ms/call':>11} "
+          "End reasons (success/steps/act_budget/protective_stop); stop limits")
     for row in results:
         latency = "—" if row["mean_act_ms"] is None else f"{row['mean_act_ms']:.1f}"
+        counts = row["end_reason_counts"]
+        endings = "/".join(str(counts[k]) for k in ("success", "steps", "act_budget", "protective_stop"))
+        extras = ", ".join(f"{name}={count}" for name, count in counts.items()
+                           if name not in ("success", "steps", "act_budget", "protective_stop") and count)
+        stops = ", ".join(f"{limit}={count}" for limit, count in sorted(row["protective_stop_by_limit"].items()))
         print(f"{row['task']:<40} {len(row['episodes']):>4} {row['mean_score']:>10.2f} "
-              f"{row['success_rate']:>8.1%} {latency:>11}")
+              f"{row['success_rate']:>8.1%} {latency:>11} {endings}; {stops or '—'}"
+              f"{f'; other: {extras}' if extras else ''}")
     print(f"Estimated score: {score:.2f}" if score is not None else "Estimated score: not available for a task subset")
     print(f"Wall: {elapsed:.1f}s; task compute: {worker_seconds:.1f}s; approximate Modal compute: ${cost:.2f}")
     print(f"Results: {path}")
+    return report
+
+
+@app.local_entrypoint()
+def main(model: str, revision: str = "", tasks: str = "", reps: int = 0):
+    run_grade(model, revision, tasks, reps)
+
+
+if SCHEDULE_MODEL := os.environ.get("RC_EVAL_SCHEDULE_MODEL"):
+    @app.function(
+        image=with_sources(base),
+        schedule=modal.Period(minutes=20),
+        env={"RC_EVAL_SCHEDULE_MODEL": SCHEDULE_MODEL,
+             "RC_EVAL_SCHEDULE_REVISION": os.environ.get("RC_EVAL_SCHEDULE_REVISION", "")},
+        secrets=[modal.Secret.from_name("hf-token")],
+        max_containers=1,
+        timeout=7200,
+    )
+    def grade_every_20_minutes():
+        return run_grade(os.environ["RC_EVAL_SCHEDULE_MODEL"], os.environ["RC_EVAL_SCHEDULE_REVISION"])

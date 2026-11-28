@@ -32,7 +32,13 @@ def test_estimate_weights_public_and_variant_means():
 
 def test_latency_is_weighted_by_calls():
     rows = [
-        {"score": 100, "success": True, "act_calls": 1, "act_seconds": 0.5},
-        {"score": 2, "success": False, "act_calls": 9, "act_seconds": 0.5},
+        {"score": 100, "success": True, "act_calls": 1, "act_seconds": 0.5,
+         "end_reason": "success", "protective_stop": None},
+        {"score": 2, "success": False, "act_calls": 9, "act_seconds": 0.5,
+         "end_reason": "protective_stop", "protective_stop": {"limit": "speed:tcp", "value": 0.72, "step": 139}},
     ]
-    assert summarize(rows) == {"mean_score": 51, "success_rate": 0.5, "mean_act_ms": 100}
+    assert summarize(rows) == {
+        "mean_score": 51, "success_rate": 0.5, "mean_act_ms": 100,
+        "end_reason_counts": {"success": 1, "steps": 0, "act_budget": 0, "protective_stop": 1},
+        "protective_stop_by_limit": {"speed:tcp": 1},
+    }
