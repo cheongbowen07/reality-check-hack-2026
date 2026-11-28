@@ -33,7 +33,7 @@ volume = modal.Volume.from_name("rc-datasets", create_if_missing=True, version=2
 app = modal.App("rc-mujoco-datagen")
 
 
-@app.function(image=image, cpu=2.0, memory=6144, timeout=4 * 3600, volumes={"/data": volume}, retries=1)
+@app.function(image=image, cpu=4.0, memory=8192, timeout=4 * 3600, volumes={"/data": volume}, retries=1)
 def record_shard(task_id: str, seeds: list, profile: str, run: str, name: str) -> dict:
     import shutil
     import time
@@ -68,7 +68,7 @@ def list_variants() -> list:
 
 def plan(kind: str) -> list[tuple[str, list, str]]:
     """(task, seeds, profile) per shard. Seeds start at 10000: 0-199 stay our evaluation seeds."""
-    variants = [v for v in list_variants.remote() if not v.startswith("var_washer_over")]  # not implemented yet
+    variants = list_variants.remote()
     public = ["bolt_to_tray", "bolt_and_nut_to_fixture"]
     if kind == "smoke":
         return [("bolt_to_tray", [10000, 10001], "public"), ("var_bolt_m24_nut_m36_fixture", [10000], "wide")]
