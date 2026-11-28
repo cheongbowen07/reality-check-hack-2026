@@ -57,7 +57,7 @@ def chunk_to_deltas(actions: np.ndarray, target: np.ndarray) -> tuple[list[dict[
         delta = np.clip(target + delta, -JOINT_LIMIT, JOINT_LIMIT) - target
         target = target + delta
         out.append({"type": "joint_delta", "values": [float(v) for v in delta],
-                    "gripper": float(a[6])})
+                    "gripper": float(np.clip(a[6], 0.0, 1.0))})
     return out, target
 
 
