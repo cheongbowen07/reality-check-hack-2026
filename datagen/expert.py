@@ -1177,6 +1177,24 @@ class Expert:
                 if not (0.35 < xy[0] < 0.85 and -0.48 < xy[1] < 0.35):
                     continue
                 spots.append(xy)
+        # A part that starts near the edge of the safety box (e.g. a far corner) has no room to fall over
+        # further out: a tilted grip there puts the wrist past the box's front/side planes. Then also try
+        # spots toward the middle of the workspace, kept clear of the fixture.
+        centre = np.array([0.62, -0.28])
+        to_c = centre - np.array(start[:2], float)
+        if np.linalg.norm(to_c) > 1e-6:
+            to_c = to_c / np.linalg.norm(to_c)
+            for dist in (0.08, 0.12, 0.16, 0.20):
+                for off in (0, 25, -25, 50, -50):
+                    a = math.atan2(to_c[1], to_c[0]) + math.radians(off)
+                    xy = np.array(start[:2], float) + dist * np.array([math.cos(a), math.sin(a)])
+                    if self.env.fixture_pose.distance(xy) < 0.07:
+                        continue
+                    if any(np.linalg.norm(xy - o) < 0.07 for o in others):
+                        continue
+                    if not (0.35 < xy[0] < 0.82 and -0.45 < xy[1] < 0.35):
+                        continue
+                    spots.append(xy)
         spots.append(np.array(start[:2], float) + 0.05 * (out / max(np.linalg.norm(out), 1e-6)))
         return spots
 
