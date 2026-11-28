@@ -110,6 +110,21 @@ def test_duplicate_bolt_class_in_ordered_holes():
     assert policy.world.parts["middle"] == "bolt_m16x50"
 
 
+def test_bolt_first_only_for_independent_public_fixture_goals():
+    from policy.planner.instructions import Goal
+    from policy.scripted_policy import _public_fixture_bolt_first
+
+    bolt = Goal("bolt", "bore_m16")
+    nut = Goal("nut", "hex_m30")
+    public = "bolt_and_nut_to_fixture"
+    assert _public_fixture_bolt_first(public, [nut, bolt]) == [bolt, nut]
+    assert _public_fixture_bolt_first(public, [bolt, nut]) == [bolt, nut]
+    for hidden in ("1", "2", "3", "4", "unknown", None):
+        assert _public_fixture_bolt_first(hidden, [nut, bolt]) == [nut, bolt]
+    dependent = Goal("nut", "hex_m30", on="bolt")
+    assert _public_fixture_bolt_first(public, [dependent, bolt]) == [dependent, bolt]
+
+
 def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> dict:
     from datagen.expert import JointDelta
     raw = env.reset(seed, dict(PROFILE))

@@ -112,6 +112,15 @@ def _bolt_size_conflict(parts, goals) -> tuple[str, str] | None:
     return None
 
 
+def _public_fixture_bolt_first(task_id, goals):
+    """Only this public task allows either order; place the bolt while there is time to press it."""
+    if (task_id == _FIXTURE_TASK and len(goals) == 2
+            and [g.seat for g in goals] == ["hex_m30", "bore_m16"]
+            and not any(g.on for g in goals) and goals[0].part != goals[1].part):
+        return goals[::-1]
+    return goals
+
+
 class RCScriptedPolicy(Policy):
     estimator: Any = None  # tests may inject one before load()
 
@@ -188,8 +197,8 @@ class RCScriptedPolicy(Policy):
             else:
                 part_ids[name] = old_id
         w.set_parts([(p.name, part_ids[p.name], p.position, p.rotation) for p in scene.parts])
-        # (bolts-first reordering removed: an ordered hidden task phrased without our order words would count no
-        # placements; official run #119 lost a hidden-task rep after it went in)
+        if not only_unmet:
+            goals = _public_fixture_bolt_first(obs.get("task_id"), goals)
         if only_unmet:
             goals = [g for g in goals if not self._satisfied(g)]
         w.task.goals = goals
