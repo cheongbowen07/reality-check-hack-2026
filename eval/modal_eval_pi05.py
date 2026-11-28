@@ -27,7 +27,8 @@ CPU, MEMORY_MIB = 8, 24576
 GPUS = ["A10G", "L40S"]
 CHECKPOINT_CPU, CHECKPOINT_MEMORY_MIB = 16, 32768
 CHECKPOINT_GPUS = ["H100", "L40S"]
-GPU_RATES = {"A10G": 0.000306, "L40S": 0.000542, "H100": 0.001097}
+H100_RATE = 0.001097
+GPU_RATES = {"A10G": 0.000306, "L40S": 0.000542, "H100": H100_RATE, "H200": H100_RATE}
 HF_CHECKPOINT_REPO = "cheongbowen07/pi05-rc-ft1"
 GEMMA_NOTICE = """NOTICE
 
@@ -96,6 +97,11 @@ def _grade_task(task_id, seeds, offset, model, revision, ckpt, room, guard, subm
     import_module("triton")
 
     from eval.pi05_grader import grade
+    from torch import cuda
+
+    device = cuda.get_device_name()
+    gpu = "A10G" if "A10" in device else next((name for name in GPU_RATES if name in device), device)
+    print(f"{task_id} {seeds}: GPU={device}", flush=True)
 
     if ckpt:
         from eval.checkpoints import checkpoint_path, ready_checkpoint
@@ -124,10 +130,6 @@ def _grade_task(task_id, seeds, offset, model, revision, ckpt, room, guard, subm
 
     report = grade(task_id, seeds, policy_factory,
                    pack="/opt/task-packs" if Path("/opt/task-packs").exists() else None, room=room, offset=offset)
-    from torch import cuda
-
-    device = cuda.get_device_name()
-    gpu = "A10G" if "A10" in device else next(name for name in ("H100", "L40S") if name in device)
     return {**report, "revision": revision or None, "worker_seconds": time.monotonic() - start,
             "queue_startup_seconds": queue_startup_seconds, "weight_setup_seconds": weight_setup_seconds, "gpu": gpu}
 
@@ -204,13 +206,15 @@ def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room="", guard=F
     elapsed = time.monotonic() - start
     worker_seconds = sum(r["worker_seconds"] for r in workers)
     cpu_memory_rate = cpu * 0.0000131 + (memory / 1024) * 0.00000222
-    cost = sum(r["worker_seconds"] * (GPU_RATES[r["gpu"]] + cpu_memory_rate) for r in workers)
+    gpus = {r["gpu"] for r in workers}
+    cost = (sum(r["worker_seconds"] * (GPU_RATES[r["gpu"]] + cpu_memory_rate) for r in workers)
+            if gpus <= GPU_RATES.keys() else None)
     report = {
         "model": model, "revision": revisions.pop(), "bundle_commit": PACK_COMMIT,
         "scorer": "engine-v2", "estimate": score, "public_mean": public_mean, "guarded": guard,
         "worker_mode": "per_repetition" if parallel else "per_task",
         "wall_seconds": elapsed, "worker_seconds": worker_seconds, "approx_compute_cost_usd": cost,
-        "gpus": sorted({r["gpu"] for r in workers}), "cpu_cores": cpu, "memory_mib": memory, "tasks": results,
+        "gpus": sorted(gpus), "cpu_cores": cpu, "memory_mib": memory, "tasks": results,
         "room": room or None, "tcp_force_limit_n": 150, "tcp_force_scene_matches_real_cell": room == "real_cell",
     }
     if ckpt:
@@ -231,7 +235,8 @@ def run_grade(model="", revision="", tasks="", reps=0, ckpt="", room="", guard=F
     print(f"Estimated score: {score:.2f}" if score is not None else "Estimated score: not available for a task subset")
     if public_mean is not None:
         print(f"Public mean: {public_mean:.2f}")
-    print(f"Wall: {elapsed:.1f}s; task compute: {worker_seconds:.1f}s; approximate Modal compute: ${cost:.2f}")
+    cost_display = f"${cost:.2f}" if cost is not None else "unavailable (unknown GPU rate)"
+    print(f"Wall: {elapsed:.1f}s; task compute: {worker_seconds:.1f}s; approximate Modal compute: {cost_display}")
     print("TCP-force notices use official real_cell resets." if room else
           "TCP-force notices use the graded scenes; use --room real_cell to match official practice.")
     print(f"Slowest worker startup/queue: {max(r['queue_startup_seconds'] for r in workers):.1f}s; "
