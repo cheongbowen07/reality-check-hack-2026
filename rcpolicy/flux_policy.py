@@ -111,9 +111,7 @@ class FluxPolicy(Policy):
         os.environ["HF_HUB_OFFLINE"] = "1"
         os.environ["TRANSFORMERS_OFFLINE"] = "1"
         os.environ["F3_NATTEN_BACKEND"] = "flex-fna"
-        # TODO: vendor black-forest-labs/flux-action's src/flux_action at the repo root as flux_action/
-        # (pure Python, Apache-2.0, keep LICENSE/NOTICE). Until then this import only works where
-        # flux_action is installed.
+        # flux_action is vendored at the repo root (flux_action/VENDORED.md), pure Python.
         t = time.monotonic()
         from flux_action.models.text_encoder import load_text_encoder
         from flux_action.models.video_vae import load_video_vae
