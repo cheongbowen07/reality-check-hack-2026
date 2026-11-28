@@ -37,6 +37,8 @@ base = (
 
 
 def with_sources(image):
+    if not modal.is_local():
+        return image
     for local, remote in (
         (ENGINE / "rc_engine", "/opt/engine/rc_engine"),
         (RUNNER / "rc_runner", "/opt/runner/rc_runner"),
