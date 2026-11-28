@@ -1,0 +1,300 @@
+"""Scripted pick-and-place skills on privileged part state.
+
+The scene is reached through a small interface (`Scene`) so the same script runs against the
+judge's rc_engine (MuJoCo) and the Isaac port. Grasps are top-down with the closing axis
+horizontal: across a bolt shank or across a washer's/nut's outside. Bolts going into a hole are
+taken just under the head and turned tip-down with the tool horizontal, its body over the tray
+side of the fixture, then dropped the last few centimetres into the hole.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+
+from .kinematics import closing_yaw, command_for_width, pad_depth_for_width
+from .motion import HOME_Q, Command, Pose, Tracker, hold, move, move_joints, nearest_down, yaw_of
+
+PAD_HALF = 0.0325  # pad half-length along the approach axis
+TABLE_CLEAR = 0.0025  # pad bottom above the table at a low grasp
+FLAT_CLEAR = 0.001  # washers/nuts: short edges need most of their height in the pads
+FIXTURE_TOP = 0.115  # highest fixture face (hole/pocket tops)
+TRANSFER_CLEAR = 0.04  # part bottom above FIXTURE_TOP while carrying
+UNDER_HEAD_GRIP = 0.0165  # insertion grasp: pad centre this far down the shank from the bearing face
+INSERT_RELEASE_SITE_Z = 0.137  # pad centre height when a bolt is let go over its hole
+NUT_DROP = 0.003  # nut bottom above the pocket top at release
+
+
+class Scene(Protocol):
+    def part_pose(self, name: str) -> tuple[np.ndarray, np.ndarray]: ...
+    def part_info(self, name: str): ...  # shape, diameter, length, head_height, across_flats, thickness, outer_diameter
+    def part_points(self, name: str) -> dict[str, np.ndarray]: ...  # world points incl. "centre", "lowest"
+    def part_com(self, name: str) -> np.ndarray: ...
+    def seat(self, seat_id: str): ...  # kind, xy, floor_z, top_z, diameter, chamfer, across_flats, flat_normal_yaw
+    def fixture_yaw(self) -> float: ...
+    def fixture_xy(self) -> np.ndarray: ...
+    def head_sink(self, name: str, seat_id: str) -> float: ...
+
+
+@dataclass
+class Grasp:
+    pad: np.ndarray  # pad-centre point between the fingers, world
+    yaw: float  # closing-axis yaw
+    width: float  # object width across the closing axis
+    kind: str
+
+
+def _unit(v: np.ndarray) -> np.ndarray:
+    n = float(np.linalg.norm(v))
+    return v / n if n > 1e-9 else v
+
+
+def plan_grasp(scene: Scene, name: str, rot_now: np.ndarray, *, near_head: bool = False,
+               laydown: bool = False) -> Grasp:
+    info = scene.part_info(name)
+    pos, rot = scene.part_pose(name)
+    low_pad = TABLE_CLEAR + PAD_HALF
+    if info.shape == "bolt":
+        pts = scene.part_points(name)
+        under, tip = pts["under_head"], pts["tip"]
+        u = _unit(tip - under)
+        shank = float(np.linalg.norm(tip - under))
+        horiz = np.array([u[0], u[1]])
+        perp = np.array([-horiz[1], horiz[0]])
+        yaw = closing_yaw(perp) if np.linalg.norm(horiz) > 0.2 else yaw_of(rot_now)
+        yaw = nearest_down(rot_now, yaw)
+        if abs(u[2]) < 0.45:  # lying
+            if near_head:
+                t = UNDER_HEAD_GRIP
+            else:  # across the shank near the centre of mass
+                t = float(np.clip(np.dot(scene.part_com(name) - under, u), 0.018, shank - 0.012))
+            point = under + u * t
+            pad = np.array([point[0], point[1], max(point[2], low_pad)])
+            return Grasp(pad, yaw, info.diameter, "bolt_lying")
+        top, bottom = (tip, under) if tip[2] > under[2] else (under, tip)
+        point = top + _unit(bottom - top) * 0.022
+        if laydown and tip[2] > under[2] and abs(u[2]) < 0.95:
+            # Leaning on the fixture: the tip touches its face, so keep the pads (+-13.5 mm along the
+            # bolt) clear of it by gripping just above the head.
+            point = under + u * 0.008
+        if tip[2] <= under[2]:  # head up: grip the shank just under the head
+            point = under + _unit(tip - under) * UNDER_HEAD_GRIP
+        return Grasp(np.array([point[0], point[1], max(point[2], low_pad)]), yaw, info.diameter,
+                     "bolt_upright" if abs(u[2]) > 0.9 else "bolt_leaning")
+    width = info.outer_diameter if info.shape == "washer" else info.across_flats
+    low_pad = FLAT_CLEAR + PAD_HALF
+    if info.shape == "nut":
+        # Close across a pair of flats: flat normals are the nut body's x axis rotated by k*60 deg.
+        normal_yaw = math.atan2(rot[1, 0], rot[0, 0])
+        yaw = nearest_down(rot_now, min(
+            (closing_yaw(np.array([math.cos(normal_yaw + k * math.pi / 3), math.sin(normal_yaw + k * math.pi / 3)]))
+             for k in range(6)),
+            key=lambda y: abs(math.remainder(y - yaw_of(rot_now), math.pi))))
+    else:
+        yaw = yaw_of(rot_now)
+    return Grasp(np.array([pos[0], pos[1], max(float(pos[2]), low_pad)]), yaw, width, info.shape)
+
+
+def site_for_pad(pad: np.ndarray, width: float) -> np.ndarray:
+    """Site position whose pad centres land on `pad` once the fingers close on `width` (tool down)."""
+    return pad + np.array([0.0, 0.0, pad_depth_for_width(width)])
+
+
+def _in_site(scene: Scene, name: str, tr: Tracker) -> dict[str, np.ndarray]:
+    """Part points in the measured site frame, plus `hang`: site height above the part's lowest point."""
+    site_pos, site_rot = tr.measured()
+    out = {k: site_rot.T @ (v - site_pos) for k, v in scene.part_points(name).items() if v.shape == (3,)}
+    out["hang"] = np.array(site_pos[2] - scene.part_points(name)["lowest"][2])
+    out["site_yaw"] = np.array(yaw_of(site_rot))
+    return out
+
+
+def pick(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float,
+         near_head: bool = False, laydown: bool = False) -> Iterator[Command]:
+    grasp = plan_grasp(scene, name, tr.ref.rot, near_head=near_head, laydown=laydown)
+    open_cmd = min(1.0, command_for_width(grasp.width + 0.035))
+    site = site_for_pad(grasp.pad, grasp.width)
+    tr.gripper = open_cmd
+    yield from move(tr, Pose.down(site + [0, 0, 0.09], grasp.yaw), speed=fast, phase="approach")
+    yield from move(tr, Pose.down(site, grasp.yaw), speed=slow, phase="descend", tol=0.003)
+    yield from hold(tr, 8, "close", gripper=0.0)
+    yield from move(tr, Pose.down(site + [0, 0, 0.06], grasp.yaw), speed=slow, phase="lift")
+
+
+def lifted(scene: Scene, name: str, start_low: float) -> bool:
+    return float(scene.part_points(name)["lowest"][2]) > start_low + 0.025
+
+
+def _carry_height(tr: Tracker, hang: float) -> float:
+    return max(float(tr.ref.pos[2]), FIXTURE_TOP + TRANSFER_CLEAR + hang)
+
+
+def place_in_tray(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float) -> Iterator[Command]:
+    tray = scene.seat("tray")
+    local = _in_site(scene, name, tr)
+    hang = float(local["hang"])
+    # Carry the long axis of the part along the tray's long side (fixture +y).
+    fyaw = scene.fixture_yaw()
+    yaw = nearest_down(tr.ref.rot, closing_yaw(np.array([math.cos(fyaw), math.sin(fyaw)])))
+    goal = Pose.down(np.zeros(3), yaw)
+    site_xy = np.asarray(tray.xy) - (goal.rot @ local["centre"])[:2]
+    carry_z = _carry_height(tr, hang)
+    yield from move(tr, Pose(np.array([*tr.ref.pos[:2], carry_z]), tr.ref.rot), speed=fast, phase="raise")
+    yield from move(tr, Pose.down([*site_xy, carry_z], yaw), speed=fast, phase="transfer")
+    release_z = tray.floor_z + 0.012 + hang
+    yield from move(tr, Pose.down([*site_xy, release_z], yaw), speed=slow, phase="lower", tol=0.004)
+    yield from hold(tr, 5, "release", gripper=1.0)
+    yield from move(tr, Pose.down([*site_xy, release_z + 0.10], yaw), speed=slow, phase="retreat")
+
+
+def _frame_from(u_local: np.ndarray, a_local: np.ndarray, u_world: np.ndarray, a_world: np.ndarray) -> np.ndarray:
+    """Rotation taking local direction u to u_world, with local a (made orthogonal to u) towards a_world."""
+    def basis(u, a):
+        u = _unit(u)
+        a = _unit(a - np.dot(a, u) * u)
+        return np.column_stack([u, a, np.cross(u, a)])
+    return basis(u_world, a_world) @ basis(u_local, a_local).T
+
+
+def insert_bolt(scene: Scene, tr: Tracker, name: str, seat_id: str, *, fast: float, slow: float) -> Iterator[Command]:
+    """Turn the grasped bolt tip-down over its hole with the tool horizontal, lower, and let it drop in."""
+    seat = scene.seat(seat_id)
+    local = _in_site(scene, name, tr)
+    u_local = _unit(local["tip"] - local["under_head"])
+    fyaw = scene.fixture_yaw()
+    approach = np.array([math.cos(fyaw), math.sin(fyaw), 0.0])  # tray side -> holes: tool body over the tray
+    rot = _frame_from(u_local, np.array([0.0, 0.0, 1.0]), np.array([0.0, 0.0, -1.0]), approach)
+    hole = np.array([*seat.xy, 0.0])
+    # Site such that the bolt axis passes through the hole axis; pad centre at the release height.
+    pad_local = local["under_head"] + u_local * UNDER_HEAD_GRIP
+    site_release = hole - rot @ pad_local
+    site_release[2] = INSERT_RELEASE_SITE_Z - (rot @ pad_local)[2]
+    carry_z = _carry_height(tr, float(local["hang"]))
+    yield from move(tr, Pose(np.array([*tr.ref.pos[:2], carry_z]), tr.ref.rot), speed=fast, phase="raise")
+    above = site_release + np.array([0.0, 0.0, max(0.06, carry_z - site_release[2])]) - 0.05 * approach
+    yield from move(tr, Pose(above, rot), speed=fast, phase="transfer", turn_speed=2.5)
+    yield from move(tr, Pose(site_release + [0, 0, 0.03], rot), speed=slow, phase="align", tol=0.003)
+    yield from move(tr, Pose(site_release, rot), speed=0.15, phase="insert", tol=0.002)
+    yield from hold(tr, 6, "release", gripper=1.0)
+    yield from move(tr, Pose(site_release - 0.06 * approach + [0, 0, 0.05], rot), speed=slow, phase="retreat")
+    yield from move_joints(tr, HOME_Q, phase="reorient", speed=1.0)
+
+
+def seat_nut(scene: Scene, tr: Tracker, name: str, seat_id: str, *, fast: float, slow: float) -> Iterator[Command]:
+    """Carry a flat-held nut over its pocket with a flat lined up, then drop it the last few mm."""
+    seat = scene.seat(seat_id)
+    local = _in_site(scene, name, tr)
+    _, nut_rot = scene.part_pose(name)
+    site_rot_now = tr.measured()[1]
+    offset = math.atan2(nut_rot[1, 0], nut_rot[0, 0]) - yaw_of(site_rot_now)  # nut yaw relative to the tool
+    now = yaw_of(tr.ref.rot)
+    yaw = min((seat.flat_normal_yaw + k * math.pi / 3 - offset for k in range(-6, 7)),
+              key=lambda y: abs(y - now))
+    goal = Pose.down(np.zeros(3), yaw)
+    site_xy = np.asarray(seat.xy) - (goal.rot @ local["centre"])[:2]
+    hang = float(local["hang"])
+    carry_z = _carry_height(tr, hang)
+    release_z = seat.top_z + NUT_DROP + hang
+    yield from move(tr, Pose(np.array([*tr.ref.pos[:2], carry_z]), tr.ref.rot), speed=fast, phase="raise")
+    yield from move(tr, Pose.down([*site_xy, max(carry_z, release_z + 0.05)], yaw), speed=fast, phase="transfer")
+    yield from move(tr, Pose.down([*site_xy, release_z], yaw), speed=0.15, phase="lower", tol=0.002)
+    yield from hold(tr, 6, "release", gripper=1.0)
+    yield from move(tr, Pose.down([*site_xy, release_z + 0.08], yaw), speed=slow, phase="retreat")
+
+
+def _pick_with_retries(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float, attempts: int,
+                       near_head: bool = False, laydown: bool = False) -> Iterator[Command]:
+    """Yields the pick motion; the generator's return value says whether the part came up."""
+    for _ in range(attempts):
+        start_low = float(scene.part_points(name)["lowest"][2])
+        yield from pick(scene, tr, name, fast=fast, slow=slow, near_head=near_head, laydown=laydown)
+        if lifted(scene, name, start_low):
+            return True
+        yield from hold(tr, 3, "regrasp_open", gripper=1.0)
+        yield from move(tr, Pose(tr.ref.pos + [0, 0, 0.05], tr.ref.rot), speed=slow, phase="regrasp_up")
+    return False
+
+
+def bolt_is_upright_or_leaning(scene: Scene, name: str) -> bool:
+    pts = scene.part_points(name)
+    return abs(float(_unit(pts["tip"] - pts["under_head"])[2])) >= 0.45
+
+
+def nut_on_edge(scene: Scene, name: str) -> bool:
+    _, rot = scene.part_pose(name)
+    return abs(float(rot[2, 2])) < 0.7
+
+
+def _away_from_fixture(scene: Scene, point: np.ndarray) -> np.ndarray:
+    centre = np.asarray(scene.fixture_xy())
+    d = np.asarray(point[:2]) - centre
+    return _unit(np.array([d[0], d[1], 0.0]))
+
+
+def lay_down_bolt(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float) -> Iterator[Command]:
+    """A bolt leaning or standing head-down: take it near the tip, carry it clear of the fixture and
+    let it fall over onto the table, so the lying-bolt grasp applies."""
+    ok = yield from _pick_with_retries(scene, tr, name, fast=fast, slow=slow, attempts=2, laydown=True)
+    if not ok:
+        return False
+    pts = scene.part_points(name)
+    away = _away_from_fixture(scene, pts["centre"])
+    hang = float(_in_site(scene, name, tr)["hang"])
+    target = tr.ref.pos + 0.07 * away
+    target[2] = hang + 0.012  # lowest point (the head) just above the table
+    yield from move(tr, Pose(np.array([*tr.ref.pos[:2], tr.ref.pos[2] + 0.03]), tr.ref.rot), speed=slow, phase="laydown_lift")
+    yield from move(tr, Pose(target, tr.ref.rot), speed=slow, phase="laydown_move")
+    yield from hold(tr, 5, "laydown_release", gripper=1.0)
+    yield from move(tr, Pose(tr.ref.pos + [0, 0, 0.08], tr.ref.rot), speed=slow, phase="laydown_up")
+    yield from hold(tr, 6, "laydown_settle")
+    return True
+
+
+def topple_nut(scene: Scene, tr: Tracker, name: str, *, fast: float, slow: float) -> Iterator[Command]:
+    """A nut standing on a side flat: push its top over along its axis with the closed fingers."""
+    pos, rot = scene.part_pose(name)
+    info = scene.part_info(name)
+    axis = _unit(np.array([rot[0, 2], rot[1, 2], 0.0]))
+    if np.dot(axis, _away_from_fixture(scene, pos)) < 0:
+        axis = -axis  # fall away from the fixture
+    yaw = nearest_down(tr.ref.rot, closing_yaw(axis[:2]))  # the pads' broad faces push along the closing axis
+    pad_z = 0.75 * info.across_flats + PAD_HALF  # pads touch only the top quarter of the standing nut
+    start = pos - axis * (0.5 * info.thickness + 0.02)
+    end = pos + axis * 0.02
+    depth = pad_depth_for_width(0.0)
+    tr.gripper = 0.0
+    yield from move(tr, Pose.down([start[0], start[1], pad_z + depth + 0.08], yaw), speed=fast, phase="topple_approach")
+    yield from move(tr, Pose.down([start[0], start[1], pad_z + depth], yaw), speed=slow, phase="topple_descend")
+    yield from move(tr, Pose.down([end[0], end[1], pad_z + depth], yaw), speed=0.12, phase="topple_push")
+    yield from move(tr, Pose.down([end[0], end[1], pad_z + depth + 0.08], yaw), speed=slow, phase="topple_up")
+    yield from hold(tr, 8, "topple_settle", gripper=1.0)
+
+
+def goal_script(scene: Scene, tr: Tracker, goals, *, fast: float = 0.9, slow: float = 0.3,
+                attempts: int = 3) -> Iterator[Command]:
+    """Every goal in order: (part name, seat id) pairs."""
+    for name, seat_id in goals:
+        kind = scene.seat(seat_id).kind
+        shape = scene.part_info(name).shape
+        if kind == "hole_vertical" and shape == "bolt" and bolt_is_upright_or_leaning(scene, name):
+            yield from lay_down_bolt(scene, tr, name, fast=fast, slow=slow)
+        if shape == "nut" and nut_on_edge(scene, name):
+            yield from topple_nut(scene, tr, name, fast=fast, slow=slow)
+        ok = yield from _pick_with_retries(scene, tr, name, fast=fast, slow=slow, attempts=attempts,
+                                           near_head=(kind == "hole_vertical" and shape == "bolt"))
+        if not ok:
+            continue
+        if kind == "tray":
+            yield from place_in_tray(scene, tr, name, fast=fast, slow=slow)
+        elif kind == "hole_vertical" and shape == "bolt":
+            yield from insert_bolt(scene, tr, name, seat_id, fast=fast, slow=slow)
+        elif kind == "hex_pocket":
+            yield from seat_nut(scene, tr, name, seat_id, fast=fast, slow=slow)
+        else:
+            raise NotImplementedError(f"{shape} -> {kind}")
+    while True:
+        yield from hold(tr, 1, "done")

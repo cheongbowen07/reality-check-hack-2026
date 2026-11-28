@@ -36,3 +36,7 @@ weights/
 
 # Recorded datasets live on Hugging Face, not in git
 data/
+
+# Organiser practice kit (keep a local copy; not part of our repo)
+reality-check-contestant-pack/
+third_party/

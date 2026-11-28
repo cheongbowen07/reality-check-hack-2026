@@ -52,11 +52,17 @@ def main() -> None:
     ap.add_argument("--seeds", default="1000-1009")
     ap.add_argument("--out", required=True, help="new local dataset folder (must not exist)")
     ap.add_argument("--repo-id", default="local/rc-expert")
+    ap.add_argument("--expert", choices=["scripted", "planner"], default="scripted",
+                    help="scripted = expert/scripted.py; planner = expert/planner (same recorder interface)")
     args = ap.parse_args()
 
     env = TabletopEnv(args.task)
     env.render = True
-    ex = Expert(env)
+    if args.expert == "planner":
+        from planner.rc_scene import PlannerExpert
+        ex = PlannerExpert(env)
+    else:
+        ex = Expert(env)
     ds = LeRobotDataset.create(repo_id=args.repo_id, fps=20, features=features(), root=args.out,
                                robot_type="ur12e_robotiq_2f140", use_videos=True)
     kept = 0
