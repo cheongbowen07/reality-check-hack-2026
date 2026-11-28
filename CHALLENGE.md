@@ -1,5 +1,20 @@
 # The challenge, in short
 
+## From the practice kit (`~/Downloads/reality-check-practice`, read 28 Nov)
+
+The kit's own docs are the most detailed source: `contestants/RULES.md`, `SUBMIT.md`, `PRACTICE.md`, `KNOWN-ISSUES.md` and `docs/api.md`. These are the points that change our plan:
+
+- **Real demonstrations:** `w3joe/reality-check-dataset` on Hugging Face. 93 episodes on the real cell, 20 Hz, three 640×360 cameras, LeRobot v3, MIT licence. `observation.state` is 6 joints plus the gripper. `action` is the next *absolute* joint positions, but the API wants *deltas*, so convert.
+- **The simulator ships as Python source** (`engine/rc_engine`, MuJoCo). It runs natively on a Mac (`MUJOCO_GL=cgl`), and the code models the part poses and seats directly. So a scripted expert that reads the true state **is possible**.
+- **Public tasks:** `bolt_to_tray` (an M30×100 bolt on even seeds, an M33 washer on odd seeds) and `bolt_and_nut_to_fixture` (the M16×50 bolt into its hole and the nut into its hex pocket, in either order).
+- **Action:** 6 joint deltas, each **at most ±0.05 rad per step** (larger values are clamped), plus a gripper target from 0 (closed) to 1 (open). Or return a chunk of up to 16 actions.
+- **`/act` budget:** the kit says **90 s** cumulative per repetition, but the platform page said 60 s. Plan for 60.
+- **Startup:** the policy restarts before each of the 6 tasks, and load plus warmup gets 30 min each time. The whole judged run gets 90 min, including the model download.
+- **Image:** Python 3.12, torch 2.14.1, lerobot 0.7.0, transformers 5.22.2, mujoco 4.0.1. No flash-attn (use SDPA). The code repo is limited to 200 MB, 2000 files and 20 MB per file.
+- **Failures:** 8 team-caused failures allowed per rolling hour.
+- **Decoys:** an extra part or decoy sitting in a goal's seat scores the repetition **0**.
+- **Real-arm final:** the fixture sits at its nominal pose. The `real_cell` room in the sim is the final's venue.
+
 Our notes from the organiser's session page (28 Nov 2026). If anything here disagrees with the organisers' page or Discord, theirs is right.
 
 ## Task

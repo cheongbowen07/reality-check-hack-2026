@@ -21,3 +21,15 @@ runs/
 checkpoints/
 *.pt
 *.ckpt
+__pycache__/
+*.pyc
+build/
+*.egg-info/
+.venv/
+venv/
+
+# NEVER commit weights to this repo — they live on Hugging Face.
+weights/
+*.pt
+*.safetensors
+*.ckpt

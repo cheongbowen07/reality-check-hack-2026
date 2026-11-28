@@ -12,6 +12,22 @@ More varied data is the best defence against the hidden tasks, which count 1.5×
 
 If the simulator doesn't let us read the true positions, or doesn't let us generate our own demos, this plan changes. Finding that out is the first job (see "Questions for the 11:00 Q&A").
 
+## Status, Sat 28 Nov
+
+- Starter copied into this repo. `scripts/selftest.py` gives **ALL PASS** with the example weights.
+- Sim engine runs natively on the Mac. The example policy runs through the practice runner end to end and scores 0 (expected, since it's a dummy), with `/act` at about 1.5 ms per call.
+- Answered from the kit: Q1 (yes, run the sim and generate our own data), Q2 (yes, the true poses are in the engine's Python), Q3 (93 real demos), Q4 (the practice runner is the local scorer).
+
+Run it locally:
+```bash
+# Terminal 1, simulator (from the kit)
+cd ~/Downloads/reality-check-practice/engine && uv sync && MUJOCO_GL=cgl .venv/bin/python -m rc_engine
+# Terminal 2, our policy
+RC_WEIGHTS_DIR=/tmp/rc-example-weights PYTHONPATH=rc_sdk .venv/bin/python -m rc_sdk --port 8080
+# Terminal 3, score it
+cd ~/Downloads/reality-check-practice/runner && uv run python -m rc_runner.practice --engine http://127.0.0.1:8090 --policy http://127.0.0.1:8080 --tasks bolt_to_tray,bolt_and_nut_to_fixture --seeds 0-3 --judged
+```
+
 ## Should we split up?
 
 Not at the start. For the first ~1.5 hours **all four of us work together** on one thing: getting the starter running and sending one baseline submission. Four people each half-understanding the starter in parallel wastes more time than it saves, and until a submission has gone through we don't know where the real problems are.
