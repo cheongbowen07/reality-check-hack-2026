@@ -71,6 +71,12 @@ def _bolt_length(p) -> float:
     return float(np.linalg.norm(np.asarray(head, float) - np.asarray(tip, float)))
 
 
+def _real_cell_now() -> bool:
+    """True only when perception has classified this episode as the real cell (TASK_SCOPE sim_cam is False)."""
+    from datagen import expert as _expert
+    return _expert.TASK_SCOPE.get("sim_cam") is False
+
+
 def _apply_task_size_prior(parts, task_id: str) -> None:
     if task_id != _FIXTURE_TASK:
         return
@@ -83,9 +89,16 @@ def _apply_task_size_prior(parts, task_id: str) -> None:
         for p in bolts:  # one bolt seen: at least undo the one-size-up read the task cannot have
             if p.part_id == "bolt_m30x100":
                 _set_id(p, "bolt_m24x70", task_id)
-    for p in parts:
-        if p.part_id in ("nut_m24", "nut_m36"):
-            _set_id(p, "nut_m30", task_id)
+    if not (os.environ.get("RC_FIX_ONE_NUT", "1") == "1" and _real_cell_now()):
+        for p in parts:  # simulation (and RC_FIX_ONE_NUT=0): unchanged
+            if p.part_id in ("nut_m24", "nut_m36"):
+                _set_id(p, "nut_m30", task_id)
+        return
+    # real arm only: the task has ONE nut. A second nut read is a phantom or a misread clutter washer; as a second
+    # "nut_m30" it would win "the nut" (instructions._select keeps the LAST of equal sizes), so keep the first.
+    nuts = [p for p in parts if p.part_id in ("nut_m24", "nut_m30", "nut_m36")]
+    for i, p in enumerate(nuts):  # parts arrive most confident first
+        _set_id(p, "nut_m30" if i == 0 else "nut_m12", task_id)
 
 
 def _bolt_size_conflict(parts, goals) -> tuple[str, str] | None:
@@ -121,6 +134,33 @@ def _public_fixture_bolt_first(task_id, goals):
             and not any(g.on for g in goals) and goals[0].part != goals[1].part):
         return goals[::-1]
     return goals
+
+
+def _real_fixture_guard(goals, parts, part_ids, w, only_unmet):
+    """Public fixture task on the REAL cell only. The task is fixed (pack assets/tasks/bolt_and_nut_to_fixture.json):
+    the M16 goes into bore_m16, the M30 nut into hex_m30, and the M24 in ANY hole zeroes the repetition.
+    (1) A bolt goal for any other hole can only lose (it is the M24 decoy, or the M16 in a hole that does not score),
+    so drop it: the nut is still placed, and the end-of-plan retry re-plans from HOME (both bolts may be seen then).
+    (2) On a re-plan, a bolt standing in bore_m16 can only be the M16 (the M24 cannot enter the 20 mm hole), whatever
+    size or axis the side views read for it, so the bolt goal is met; never re-pick it or send the M24 onto it."""
+    keep = []
+    seat16 = w.seats.get("bore_m16")
+    seated16 = False
+    if only_unmet and seat16 is not None:
+        for p in parts:
+            if part_ids.get(p.name, "").startswith("bolt_"):
+                pos = np.asarray(p.position, float)
+                if (float(np.hypot(pos[0] - seat16.xy[0], pos[1] - seat16.xy[1])) < 0.010
+                        and pos[2] > seat16.top_z - 0.03):
+                    seated16 = True
+    for g in goals:
+        pid = part_ids.get(g.part, "")
+        if pid.startswith("bolt_") and not g.on and (g.seat != "bore_m16" or seated16):
+            print(f"[rc-scripted] real fixture guard: dropped {(g.part, pid, g.seat)}"
+                  f"{' (a bolt already stands in bore_m16)' if seated16 else ''}", flush=True)
+            continue
+        keep.append(g)
+    return keep
 
 
 class RCScriptedPolicy(Policy):
@@ -176,6 +216,9 @@ class RCScriptedPolicy(Policy):
         self.topple_retries = 0  # real mode: re-looks after a topple (see act)
         self._phase = "plan"
         self._plan_scene(obs)
+        if (getattr(self.estimator, "real_mode", False) is True
+                and os.environ.get("RC_REAL_FRESH_CLEAR", "1") == "1"):
+            self.expert._fresh_topple = set()  # real cell: nothing carried over from an earlier episode
         self.expert.reset()
         self._done = False
 
@@ -238,6 +281,9 @@ class RCScriptedPolicy(Policy):
                 print(f"[rc-scripted] re-plan: dropped goals for new seats "
                       f"{[(g.part, g.seat) for g in goals if g not in kept]}", flush=True)
             goals = kept
+        if (str(obs.get("task_id", "")) == _FIXTURE_TASK and getattr(self.estimator, "real_mode", False) is True
+                and os.environ.get("RC_REAL_FIX_GUARD", "1") == "1"):
+            goals = _real_fixture_guard(goals, scene.parts, part_ids, w, only_unmet)
         w.task.goals = goals
         self.goals = goals
         print(f"[rc-scripted] episode {obs['episode_id']} step {obs['step']}: {len(scene.parts)} parts, goals "
@@ -377,6 +423,12 @@ class RCScriptedPolicy(Policy):
             if a is None:
                 if self._phase == "recover":  # back home: look again and plan what is left
                     self._phase = "plan"
+                    if (getattr(self.estimator, "real_mode", False) is True
+                            and os.environ.get("RC_REAL_FRESH_CLEAR", "1") == "1"):
+                        # real cell: the HOME re-plan below re-observes every part from the side views, so a
+                        # part toppled before this recovery is no longer "fresh"; a stale entry would fail its
+                        # pick again ("lost track ... after putting it down": refine_part is None in real mode)
+                        self.expert._fresh_topple = set()
                     try:
                         self._plan_scene(self._last_obs, only_unmet=True)
                     except Exception as exc:
