@@ -1433,8 +1433,21 @@ class Expert:
         # (true poses, washer_over_bore m24/m30 seeds 6, 8, 9: over the 5 mm tolerance), and a re-plan
         # tolerance >= 5 mm then reads the miss as seated and the episode runs to the step limit.
         z = seat.top_z + 0.5 * part.thickness + 0.001
-        yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
-                               release_gap=ww + 0.006, retreat=0.04)
+        if os.environ.get("RC_WASHER_RAMP_REL", "0") == "1":
+            # Two-stage ramped release: unclamp +1 mm first so the ring drops flat onto the fixture without
+            # four-bar-arc fling, then ramp open to +6 mm over 4 steps + 2-step hold before straight lift.
+            yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
+                                   release_gap=ww + 0.001, retreat=0.0)
+            c0 = self.grip
+            c1 = cmd_for_gap(ww + 0.006)
+            for i in range(1, 5):
+                yield from self._set_grip(c0 + (c1 - c0) * i / 4, steps=1)
+            yield from self._hold(2)
+            p_cur, R_cur = self.tcp()
+            yield from self._move(p_cur + UP * 0.04, R_cur, speed=0.15, fine=True)
+        else:
+            yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
+                                   release_gap=ww + 0.006, retreat=0.04)
 
     def _bolt_head_grasp(self, name: str):
         """A lying bolt: straight-down grasp across its head, the pads' near edge just past the bearing
