@@ -127,6 +127,17 @@ def _bolt_inhand_shift(env, name: str, part, knob: str, default: str = "") -> No
         env.held = (held[0], held[1], np.asarray(held[2], float) + np.array([float(x) for x in v.split(",")]) * 1e-3)
 
 
+def _btw_inhand_shift(env, name: str) -> None:
+    """Bolt through a washer, gripped by the head: add the sim pads' tool +Y offset (see _nut_inhand_shift) to the
+    held offset before the insertion. Hidden tasks only; RC_BTW_INHAND_Y_MM (default 0.68; 0 = off)."""
+    v = os.environ.get("RC_BTW_INHAND_Y_MM", "0.68").strip().lower()
+    if v in ("", "0", "off") or not _speedups_here():
+        return
+    held = getattr(env, "held", None)
+    if isinstance(held, tuple) and len(held) == 3 and held[0] == name:
+        env.held = (held[0], held[1], np.asarray(held[2], float) + np.array([0.0, float(v) * 1e-3, 0.0]))
+
+
 def _tray_knob(name: str, off: str) -> str:
     if name in os.environ:
         return os.environ[name]
@@ -1693,6 +1704,7 @@ class Expert:
             if not (self._reachable(p_g, R) and self._reachable(p_g - R[:, 2] * 0.07, R)):
                 return False
             yield from self._pick(name, R, centre, width, depth=part.lying_radius, allow_flip=False)
+            _btw_inhand_shift(self.env, name)
         else:
             if not self._grasp_reachable(R, centre, width, part.lying_radius):
                 return False
