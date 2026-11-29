@@ -1766,7 +1766,7 @@ class Expert:
         # Shank tip just inside the hole's chamfer, then let go: it drops in and seats on its head.
         # M24 into its bore on hidden tasks: release with the tip 2 mm into the chamfer, not 10 mm (true-pose
         # oracle, var_bolt_m24_hole + large_of_m16_m24 s0-7: Q 0.759 -> 0.789, 92.69 -> 93.61, 16/16).
-        tip_depth = _bk("RC_BORE_TIP_DEPTH", 0.002 if bore_k else 0.010)
+        tip_depth = _bk("RC_BORE_TIP_DEPTH", 0.001 if bore_k else 0.010)
         z = seat.top_z - tip_depth - part.tip_x
         self._rel_steps_override = int(_bk("RC_BORE_RELEASE_STEPS", 0)) or None
         try:
