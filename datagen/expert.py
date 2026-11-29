@@ -325,6 +325,15 @@ def _hidden_sim_here(kind: str) -> bool:
     return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry").split(",")}
 
 
+def _step_limit() -> float:
+    """Joint step the planner streams at: STEP_LIMIT (0.045, under the engine's 0.05 clamp, a margin for the real
+    arm's driver). In SIMULATION only, RC_SIM_STEP_LIMIT (default 0.0495) for hidden tasks with 'steplim' in
+    RC_SIM_HIDDEN and public tasks with 'steplim' in RC_SIM_PUBLIC (both default off)."""
+    if _hidden_sim_here("steplim") or _public_sim_here("steplim"):
+        return float(os.environ.get("RC_SIM_STEP_LIMIT", "0.0495"))
+    return STEP_LIMIT
+
+
 def _tray_knob(name: str, off: str) -> str:
     if name in os.environ:
         return os.environ[name]
@@ -832,7 +841,7 @@ class Expert:
             jump = float(np.abs(q - prev).max())
             f = self.ik.flange(q)
             dist = float(np.linalg.norm(f - f_prev))
-            sub = max(1, int(math.ceil(jump / STEP_LIMIT)), int(math.ceil(dist / (flange_speed * DT))))
+            sub = max(1, int(math.ceil(jump / _step_limit())), int(math.ceil(dist / (flange_speed * DT))))
             for k in range(1, sub + 1):
                 yield self._cmd(prev + (q - prev) * k / sub)
             prev, f_prev = q, f
@@ -874,7 +883,7 @@ class Expert:
             return
         path = np.asarray([self.q, *qs])
         flange = np.asarray([self.ik.flange(qi) for qi in path])
-        dt_j = np.max(np.abs(np.diff(path, axis=0)), axis=1) / STEP_LIMIT
+        dt_j = np.max(np.abs(np.diff(path, axis=0)), axis=1) / _step_limit()
         dt_f = np.linalg.norm(np.diff(flange, axis=0), axis=1) / (flange_speed * DT)
         tau = np.concatenate([[0.0], np.cumsum(np.maximum(1.0, np.maximum(dt_j, dt_f)))])
         total = float(tau[-1])
@@ -896,8 +905,9 @@ class Expert:
         q[5] = min(opts, key=lambda a: abs(a - self.q[5]))
         return q
 
-    def _move_joints(self, q_goal: np.ndarray, peak: float = STEP_LIMIT) -> Iterator[JointDelta]:
+    def _move_joints(self, q_goal: np.ndarray, peak: float | None = None) -> Iterator[JointDelta]:
         """Joint-space move with min-jerk timing (no IK; used to go home)."""
+        peak = _step_limit() if peak is None else peak
         q0 = self.q.copy()
         span = float(np.abs(q_goal - q0).max())
         # Trapezoid with short cosine ramps: cruises at the joint step limit instead of min-jerk's
