@@ -3,11 +3,11 @@ bolt_to_tray: 1/32 paired seeds
   0.47 score 107.8600, Δ +0.2300 ± n/a, up/down/tie 1/0/0, Δ steps -2.000 (transit -2.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.463328 s31, p99.9 0.463148; worst s31 +0.23, Q tail 0; end-of-control 0.461140, 50ms mean max 0.460159, substep 0.463328
   0.49 score 107.9800, Δ +0.3500 ± n/a, up/down/tie 1/0/0, Δ steps -3.000 (transit -3.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.486734 s31, p99.9 0.486515; worst s31 +0.35, Q tail 0; end-of-control 0.484944, 50ms mean max 0.482593, substep 0.486734
   0.51 score 108.1000, Δ +0.4700 ± n/a, up/down/tie 1/0/0, Δ steps -4.000 (transit -4.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.508832 s31, p99.9 0.508637; worst s31 +0.47, Q tail 0; end-of-control 0.507863, 50ms mean max 0.505888, substep 0.508832
-bolt_and_nut_to_fixture: 1/36 paired seeds
-  base score 89.4400, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.448958 s31, p99.9 0.448450; worst s31 +0.00, Q tail 0; end-of-control 0.445075, 50ms mean max 0.446729, substep 0.448958
-  0.47 score 89.4700, Δ +0.0300 ± n/a, up/down/tie 1/0/0, Δ steps -1.000 (transit -1.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.469706 s31, p99.9 0.468415; worst s31 +0.03, Q tail 0; end-of-control 0.467387, 50ms mean max 0.467271, substep 0.469706
-  0.49 score 89.5400, Δ +0.1000 ± n/a, up/down/tie 1/0/0, Δ steps -3.000 (transit -2.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.491660 s31, p99.9 0.490651; worst s31 +0.10, Q tail 0; end-of-control 0.486519, 50ms mean max 0.489209, substep 0.491660
-  0.51 score 89.5400, Δ +0.1000 ± n/a, up/down/tie 1/0/0, Δ steps -3.000 (transit -2.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.504459 s31, p99.9 0.502994; worst s31 +0.10, Q tail 0; end-of-control 0.500427, 50ms mean max 0.501853, substep 0.504459
+bolt_and_nut_to_fixture: 2/36 paired seeds
+  base score 86.5950, Δ +0.0000 ± 0.0000, up/down/tie 0/0/2, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.448958 s31, p99.9 0.447793; worst s31 +0.00, Q tail 0; end-of-control 0.445075, 50ms mean max 0.446729, substep 0.448958
+  0.47 score 89.1500, Δ +2.5550 ± 2.5250, up/down/tie 2/0/0, Δ steps -1.000 (transit -1.000), ΔQ +0.134322; unfinished 0, stops 0, tool0 max 0.469706 s31, p99.9 0.467456; worst s31 +0.03, Q tail 0; end-of-control 0.467387, 50ms mean max 0.467271, substep 0.469706
+  0.49 score 89.2200, Δ +2.6250 ± 2.5250, up/down/tie 2/0/0, Δ steps -3.000 (transit -2.500), ΔQ +0.134322; unfinished 0, stops 0, tool0 max 0.491660 s31, p99.9 0.489208; worst s31 +0.10, Q tail 0; end-of-control 0.486519, 50ms mean max 0.489209, substep 0.491660
+  0.51 score 89.2350, Δ +2.6400 ± 2.5400, up/down/tie 2/0/0, Δ steps -3.500 (transit -2.500), ΔQ +0.134322; unfinished 0, stops 0, tool0 max 0.504459 s31, p99.9 0.502442; worst s31 +0.10, Q tail 0; end-of-control 0.500427, 50ms mean max 0.501853, substep 0.504459
 var_bolt_m24_tray: 0/4 paired seeds
 var_bolt_m30_tray: 0/4 paired seeds
 var_bolt_m16_tray: 0/4 paired seeds
@@ -28,42 +28,46 @@ var_large_of_m16_m24_hole: 0/4 paired seeds
 var_small_of_m24_m30_hole: 0/4 paired seeds
 var_nut_m30_nut_m36_pockets: 0/4 paired seeds
 var_nut_m24_nut_m30_pockets: 0/4 paired seeds
-var_washer_on_bolt: 4/64 paired seeds
-  base score 105.6975, Δ +0.0000 ± 0.0000, up/down/tie 0/0/4, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.447475 s39, p99.9 0.446990; worst s31 +0.00, Q tail 0; end-of-control 0.445964, 50ms mean max 0.444594, substep 0.447475
-  0.47 score 106.0600, Δ +0.3625 ± 0.3969, up/down/tie 3/1/0, Δ steps -1.500 (transit -1.500), ΔQ +0.004900; unfinished 0, stops 0, tool0 max 0.471997 s34, p99.9 0.470688; worst s34 -0.32, Q tail 1; end-of-control 0.468614, 50ms mean max 0.470186, substep 0.471997
-  0.49 score 104.6700, Δ -1.0275 ± 1.1786, up/down/tie 2/2/0, Δ steps -2.500 (transit -2.500), ΔQ -0.033389; unfinished 0, stops 0, tool0 max 0.492122 s34, p99.9 0.491406; worst s31 -4.24, Q tail 2; end-of-control 0.488534, 50ms mean max 0.489823, substep 0.492122
-  0.51 score 104.2125, Δ -1.4850 ± 2.1137, up/down/tie 2/2/0, Δ steps -3.250 (transit -3.500), ΔQ -0.046901; unfinished 0, stops 0, tool0 max 0.511604 s34, p99.9 0.510896; worst s39 -6.18, Q tail 3; end-of-control 0.507776, 50ms mean max 0.509566, substep 0.511604
+var_washer_on_bolt: 10/64 paired seeds
+  base score 106.9270, Δ +0.0000 ± 0.0000, up/down/tie 0/0/10, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.449057 s44, p99.9 0.447059; worst s0 +0.00, Q tail 0; end-of-control 0.445964, 50ms mean max 0.446952, substep 0.449057
+  0.47 score 107.1650, Δ +0.2380 ± 1.1626, up/down/tie 8/2/0, Δ steps -1.100 (transit -1.200), ΔQ +0.002707; unfinished 0, stops 0, tool0 max 0.471997 s34, p99.9 0.469922; worst s3 -8.13, Q tail 2; end-of-control 0.468614, 50ms mean max 0.470186, substep 0.471997
+  0.49 score 106.8720, Δ -0.0550 ± 0.5143, up/down/tie 8/2/0, Δ steps -2.200 (transit -2.200), ΔQ -0.008065; unfinished 0, stops 0, tool0 max 0.492122 s34, p99.9 0.489663; worst s31 -4.24, Q tail 2; end-of-control 0.488534, 50ms mean max 0.489823, substep 0.492122
+  0.51 score 106.7780, Δ -0.1490 ± 0.8591, up/down/tie 8/2/0, Δ steps -3.100 (transit -3.200), ΔQ -0.013173; unfinished 0, stops 0, tool0 max 0.511604 s34, p99.9 0.509730; worst s39 -6.18, Q tail 3; end-of-control 0.507776, 50ms mean max 0.509566, substep 0.511604
 var_bolt_m24_nut_m36_fixture: 0/4 paired seeds
 var_bolt_m30_tray_standing: 0/4 paired seeds
 var_bolt_m30_nut_m36_fixture: 0/4 paired seeds
 var_bolt_m24_nut_m30_fixture: 0/4 paired seeds
 var_bolt_m16_nut_m24_fixture: 0/4 paired seeds
 var_bolt_m30_nut_m30_fixture: 0/4 paired seeds
-var_bolt_through_washer: 3/64 paired seeds
-  base score 89.1400, Δ +0.0000 ± 0.0000, up/down/tie 0/0/3, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.449255 s31, p99.9 0.447396; worst s31 +0.00, Q tail 0; end-of-control 0.444548, 50ms mean max 0.446845, substep 0.449255
-  0.47 score 91.7767, Δ +2.6367 ± 2.5217, up/down/tie 3/0/0, Δ steps -3.000 (transit -3.000), ΔQ +0.111074; unfinished 0, stops 0, tool0 max 0.472231 s34, p99.9 0.471136; worst s31 +0.11, Q tail 0; end-of-control 0.467543, 50ms mean max 0.468775, substep 0.472231
-  0.49 score 92.3433, Δ +3.2033 ± 2.6420, up/down/tie 2/1/0, Δ steps -5.000 (transit -5.000), ΔQ +0.131540; unfinished 0, stops 0, tool0 max 0.490948 s39, p99.9 0.489764; worst s39 -1.43, Q tail 1; end-of-control 0.488234, 50ms mean max 0.488535, substep 0.490948
-  0.51 score 92.0067, Δ +2.8667 ± 2.3267, up/down/tie 3/0/0, Δ steps -4.333 (transit -7.000), ΔQ +0.118929; unfinished 0, stops 0, tool0 max 0.513503 s34, p99.9 0.508849; worst s39 +0.28, Q tail 0; end-of-control 0.508990, 50ms mean max 0.510848, substep 0.513503
+var_bolt_through_washer: 9/64 paired seeds
+  base score 89.2933, Δ +0.0000 ± 0.0000, up/down/tie 0/0/9, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.449255 s31, p99.9 0.446626; worst s0 +0.00, Q tail 0; end-of-control 0.447066, 50ms mean max 0.446845, substep 0.449255
+  0.47 score 88.7911, Δ -0.5022 ± 1.4616, up/down/tie 7/2/0, Δ steps -2.444 (transit -2.556), ΔQ -0.048146; unfinished 0, stops 0, tool0 max 0.472259 s44, p99.9 0.469879; worst s44 -8.19, Q tail 2; end-of-control 0.467666, 50ms mean max 0.468775, substep 0.472259
+  0.49 score 89.0122, Δ -0.2811 ± 1.5576, up/down/tie 5/4/0, Δ steps -4.000 (transit -4.111), ΔQ -0.042560; unfinished 0, stops 0, tool0 max 0.490948 s39, p99.9 0.489123; worst s44 -8.19, Q tail 4; end-of-control 0.488234, 50ms mean max 0.488535, substep 0.490948
+  0.51 score 90.1233, Δ +0.8300 ± 1.0698, up/down/tie 7/2/0, Δ steps -4.667 (transit -5.556), ΔQ +0.024706; unfinished 0, stops 0, tool0 max 0.513503 s34, p99.9 0.508136; worst s1 -4.55, Q tail 2; end-of-control 0.508990, 50ms mean max 0.510848, substep 0.513503
 var_bolt_m24_nut_m24_fixture: 0/4 paired seeds
 var_bolt_m30_nut_m24_fixture: 0/4 paired seeds
 var_bolt_m24_tray_standing: 0/4 paired seeds
 var_bolt_m16_nut_m36_fixture: 0/4 paired seeds
 var_bolt_m16_tray_standing: 0/4 paired seeds
-hx_two_bolts_m16_m24: 3/64 paired seeds
-  base score 91.4267, Δ +0.0000 ± 0.0000, up/down/tie 0/0/3, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.446623 s39, p99.9 0.445441; worst s31 +0.00, Q tail 0; end-of-control 0.443689, 50ms mean max 0.444568, substep 0.446623
-  0.47 score 91.4933, Δ +0.0667 ± 0.0133, up/down/tie 3/0/0, Δ steps -1.667 (transit -1.667), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.468753 s34, p99.9 0.467644; worst s31 +0.04, Q tail 0; end-of-control 0.466768, 50ms mean max 0.466025, substep 0.468753
-  0.49 score 91.4933, Δ +0.0667 ± 0.0133, up/down/tie 3/0/0, Δ steps -1.667 (transit -2.667), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.493462 s34, p99.9 0.490900; worst s34 +0.04, Q tail 0; end-of-control 0.490119, 50ms mean max 0.490526, substep 0.493462
-  0.51 score 91.5800, Δ +0.1533 ± 0.0203, up/down/tie 3/0/0, Δ steps -4.000 (transit -4.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.512319 s39, p99.9 0.509465; worst s31 +0.12, Q tail 0; end-of-control 0.509246, 50ms mean max 0.509482, substep 0.512319
-x_bolt_standing_tray: 15/48 paired seeds
-  base score 106.0467, Δ +0.0000 ± 0.0000, up/down/tie 0/0/15, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.446908 s2, p99.9 0.445203; worst s0 +0.00, Q tail 0; end-of-control 0.445117, 50ms mean max 0.445177, substep 0.446908
-  0.47 score 106.1467, Δ +0.1000 ± 0.0211, up/down/tie 10/0/5, Δ steps -1.000 (transit -0.933), ΔQ +0.000105; unfinished 0, stops 0, tool0 max 0.471489 s10, p99.9 0.468763; worst s1 +0.00, Q tail 0; end-of-control 0.469733, 50ms mean max 0.468997, substep 0.471489
-  0.49 score 106.2193, Δ +0.1727 ± 0.0288, up/down/tie 13/0/2, Δ steps -1.733 (transit -1.467), ΔQ +0.000105; unfinished 0, stops 0, tool0 max 0.491222 s10, p99.9 0.488531; worst s6 +0.00, Q tail 0; end-of-control 0.489423, 50ms mean max 0.489913, substep 0.491222
-  0.51 score 106.2513, Δ +0.2047 ± 0.0343, up/down/tie 13/0/2, Δ steps -2.067 (transit -1.933), ΔQ +0.000105; unfinished 0, stops 0, tool0 max 0.512893 s10, p99.9 0.510802; worst s6 +0.00, Q tail 0; end-of-control 0.510560, 50ms mean max 0.510965, substep 0.512893
-validated same-container quartets: 27/432
-base global engine tool0 peak 0.449255 var_bolt_through_washer s31; end-of-control 0.445964, 50ms mean max 0.446845, substep 0.449255; stops 0, Q drops 0
-0.47 global engine tool0 peak 0.472231 var_bolt_through_washer s34; end-of-control 0.469733, 50ms mean max 0.470186, substep 0.472231; stops 0, Q drops 1
-0.49 global engine tool0 peak 0.493462 hx_two_bolts_m16_m24 s34; end-of-control 0.490119, 50ms mean max 0.490526, substep 0.493462; stops 0, Q drops 3
-0.51 global engine tool0 peak 0.513503 var_bolt_through_washer s34; end-of-control 0.510560, 50ms mean max 0.510965, substep 0.513503; stops 0, Q drops 3
-0.47 observed gate blockers [('var_washer_on_bolt', ['Q'])]
-0.49 observed gate blockers [('var_washer_on_bolt', ['Q']), ('var_bolt_through_washer', ['Q'])]
-0.51 observed gate blockers [('var_washer_on_bolt', ['Q'])]
+hx_two_bolts_m16_m24: 4/64 paired seeds
+  base score 91.3275, Δ +0.0000 ± 0.0000, up/down/tie 0/0/4, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.446623 s39, p99.9 0.445087; worst s31 +0.00, Q tail 0; end-of-control 0.443689, 50ms mean max 0.444568, substep 0.446623
+  0.47 score 91.3875, Δ +0.0600 ± 0.0115, up/down/tie 4/0/0, Δ steps -1.500 (transit -1.500), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.468753 s34, p99.9 0.467287; worst s31 +0.04, Q tail 0; end-of-control 0.466768, 50ms mean max 0.466025, substep 0.468753
+  0.49 score 91.4050, Δ +0.0775 ± 0.0144, up/down/tie 4/0/0, Δ steps -2.000 (transit -2.750), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.493462 s34, p99.9 0.490606; worst s34 +0.04, Q tail 0; end-of-control 0.490119, 50ms mean max 0.490526, substep 0.493462
+  0.51 score 91.4875, Δ +0.1600 ± 0.0158, up/down/tie 4/0/0, Δ steps -4.250 (transit -4.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.512319 s39, p99.9 0.509466; worst s31 +0.12, Q tail 0; end-of-control 0.509246, 50ms mean max 0.509482, substep 0.512319
+x_bolt_standing_tray: 18/48 paired seeds
+  base score 106.1394, Δ +0.0000 ± 0.0000, up/down/tie 0/0/18, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.446908 s2, p99.9 0.445086; worst s0 +0.00, Q tail 0; end-of-control 0.445117, 50ms mean max 0.445177, substep 0.446908
+  0.47 score 106.2283, Δ +0.0889 ± 0.0191, up/down/tie 11/0/7, Δ steps -0.889 (transit -0.833), ΔQ +0.000088; unfinished 0, stops 0, tool0 max 0.471489 s10, p99.9 0.468565; worst s1 +0.00, Q tail 0; end-of-control 0.469733, 50ms mean max 0.468997, substep 0.471489
+  0.49 score 106.2889, Δ +0.1494 ± 0.0273, up/down/tie 14/0/4, Δ steps -1.500 (transit -1.278), ΔQ +0.000088; unfinished 0, stops 0, tool0 max 0.491222 s10, p99.9 0.488184; worst s6 +0.00, Q tail 0; end-of-control 0.489423, 50ms mean max 0.489913, substep 0.491222
+  0.51 score 106.3228, Δ +0.1833 ± 0.0312, up/down/tie 15/0/3, Δ steps -1.833 (transit -1.722), ΔQ +0.000088; unfinished 0, stops 0, tool0 max 0.512893 s10, p99.9 0.510374; worst s6 +0.00, Q tail 0; end-of-control 0.510560, 50ms mean max 0.510965, substep 0.512893
+validated same-container quartets: 44/432
+complete groups including GPU replays: 48
+base global engine tool0 peak 0.449255 var_bolt_through_washer s31; end-of-control 0.447066, 50ms mean max 0.446952, substep 0.449255; stops 0, unfinished 0, Q drops 0
+0.47 global engine tool0 peak 0.472259 var_bolt_through_washer s44; end-of-control 0.469733, 50ms mean max 0.470186, substep 0.472259; stops 0, unfinished 0, Q drops 5
+  0.47 Q-drop task/seed/GPU: [('var_bolt_through_washer', 1, 'NVIDIA A100-SXM4-80GB, 81920'), ('var_bolt_through_washer', 1, 'NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887'), ('var_bolt_through_washer', 44, 'NVIDIA A100-SXM4-80GB, 81920'), ('var_washer_on_bolt', 3, 'NVIDIA A100-SXM4-80GB, 81920'), ('var_washer_on_bolt', 34, 'NVIDIA A100-SXM4-80GB, 81920')]
+  0.47 WOB-excluded analysis: peak 0.472259 var_bolt_through_washer s44; stops 0, unfinished 0, Q drops 3; Q-drop tasks ['var_bolt_through_washer']
+0.49 global engine tool0 peak 0.493462 hx_two_bolts_m16_m24 s34; end-of-control 0.490119, 50ms mean max 0.490526, substep 0.493462; stops 0, unfinished 0, Q drops 7
+  0.49 Q-drop task/seed/GPU: [('var_bolt_through_washer', 1, 'NVIDIA A100-SXM4-80GB, 81920'), ('var_bolt_through_washer', 1, 'NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887'), ('var_bolt_through_washer', 3, 'NVIDIA A100-SXM4-80GB, 81920'), ('var_bolt_through_washer', 39, 'NVIDIA A100-SXM4-80GB, 81920'), ('var_bolt_through_washer', 44, 'NVIDIA A100-SXM4-80GB, 81920'), ('var_washer_on_bolt', 31, 'NVIDIA A100-SXM4-80GB, 81920'), ('var_washer_on_bolt', 34, 'NVIDIA A100-SXM4-80GB, 81920')]
+  0.49 WOB-excluded analysis: peak 0.493462 hx_two_bolts_m16_m24 s34; stops 0, unfinished 0, Q drops 5; Q-drop tasks ['var_bolt_through_washer']
+0.51 global engine tool0 peak 0.513503 var_bolt_through_washer s34; end-of-control 0.510560, 50ms mean max 0.510965, substep 0.513503; stops 0, unfinished 0, Q drops 6
+  0.51 Q-drop task/seed/GPU: [('var_bolt_through_washer', 1, 'NVIDIA A100-SXM4-80GB, 81920'), ('var_bolt_through_washer', 1, 'NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887'), ('var_bolt_through_washer', 57, 'NVIDIA A100 80GB PCIe, 81920'), ('var_washer_on_bolt', 31, 'NVIDIA A100-SXM4-80GB, 81920'), ('var_washer_on_bolt', 34, 'NVIDIA A100-SXM4-80GB, 81920'), ('var_washer_on_bolt', 39, 'NVIDIA A100-SXM4-80GB, 81920')]
+  0.51 WOB-excluded analysis: peak 0.513503 var_bolt_through_washer s34; stops 0, unfinished 0, Q drops 3; Q-drop tasks ['var_bolt_through_washer']
