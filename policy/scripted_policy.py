@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import io
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -150,6 +151,28 @@ def _real_fixture_guard(goals, parts, part_ids, w, only_unmet):
         return goals
 
 
+def _seated_in_bore16(p, seat16) -> bool:
+    """A perceived bolt whose shank is IN bore_m16 (real-cell re-plan). PartEstimate.pos is the body origin, the
+    middle of head-top..tip (perception/geometry.py PARTS): seated M16x50 = top_z - head_sink(4.1 mm) - 20 mm
+    = top_z - 24 mm (inside the bore); the same bolt LYING across the bore mouth = top_z + 0.5*across_flats
+    = top_z + 12 mm; any bolt standing on its tip or head above the top >= top_z + 30 mm. So the body origin
+    below the top face is the separator (34 mm gap, midpoint top_z - 6 mm). The axis only vetoes when head and
+    tip were both resolved and agree with the length (head set, ht_ok): a seated bolt often has no tip read and
+    then rot = identity, which must not count as lying."""
+    pos = np.asarray(p.position, float)
+    if float(np.hypot(pos[0] - seat16.xy[0], pos[1] - seat16.xy[1])) >= 0.010:
+        return False
+    if os.environ.get("RC_REAL_SEAT_BAND", "1") != "1":  # the 7ee528a test exactly
+        return pos[2] > seat16.top_z - 0.03
+    if not (seat16.top_z - 0.045 < pos[2] < seat16.top_z - 0.008):
+        return False
+    if getattr(p, "head", None) is not None and getattr(p, "ht_ok", False):
+        ax = np.asarray(p.rotation, float)[:, 0]
+        if abs(float(ax[2])) < math.sin(math.radians(40)):  # a resolved, near-horizontal axis: lying
+            return False
+    return True
+
+
 def _real_fixture_guard_inner(goals, parts, part_ids, w, only_unmet):
     keep = []
     seat16 = w.seats.get("bore_m16")
@@ -157,9 +180,7 @@ def _real_fixture_guard_inner(goals, parts, part_ids, w, only_unmet):
     if only_unmet and seat16 is not None:
         for p in parts:
             if part_ids.get(p.name, "").startswith("bolt_"):
-                pos = np.asarray(p.position, float)
-                if (float(np.hypot(pos[0] - seat16.xy[0], pos[1] - seat16.xy[1])) < 0.010
-                        and pos[2] > seat16.top_z - 0.03):
+                if _seated_in_bore16(p, seat16):
                     seated16 = True
     for g in goals:
         pid = part_ids.get(g.part, "")
