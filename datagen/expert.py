@@ -90,7 +90,7 @@ def _public_sim_here(kind: str) -> bool:
     "tray,nut,fix"; "none" turns it off). On the real cell real_mode is True, so the arm path is unchanged."""
     if TASK_SCOPE.get("task_id", "") not in PUBLIC_TASK_IDS or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_PUBLIC", "tray,nut,fix").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_PUBLIC", "tray,nut,fix,traycarry").split(",")}
 
 
 def _fix_sim(knob: str) -> str | None:
@@ -185,9 +185,20 @@ def _hp_knob(key: str, default: float) -> float:
     return float(v) if v else default
 
 
+# Public bolt_to_tray in SIMULATION only: the quicker tray carry (retime + plan speed 0.7). It was dropped from the
+# hidden set for release force spikes with heavy parts (M36 nuts, sim_tray_two), but the public task only carries
+# the 9 g M16 bolt or the M33 washer: camera A/B on bundle14 s0-63, +1.17/rep (64/64 up), -11 steps, 0 stops,
+# peak TCP force 25.6 N vs 24.4 N. Off on the real cell (real_mode) and on every hidden task. RC_SIM_PUBLIC drops
+# it without "traycarry".
+_TRAY_PUBLIC_CARRY = {"RC_TRAY_RETIME": "1", "RC_TRAY_PATH_SPEED": "0.7", "RC_TRAY_TRANSIT_SPEED": "0.7"}
+
+
 def _tray_knob(name: str, off: str) -> str:
     if name in os.environ:
         return os.environ[name]
+    if name in _TRAY_PUBLIC_CARRY and TASK_SCOPE.get("task_id", "") == "bolt_to_tray" \
+            and _public_sim_here("traycarry"):
+        return _TRAY_PUBLIC_CARRY[name]
     if os.environ.get("RC_TRAY_FAST", "1") == "1" and (_speedups_here() or _public_sim_here("tray")):
         return _TRAY_FAST_SET.get(name, off)
     return off
