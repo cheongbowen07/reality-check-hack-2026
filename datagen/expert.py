@@ -65,7 +65,8 @@ TABLE_CLEAR = 0.003
 # 150 N TCP force (sim_tray_two s8 154.6 N; with M36 nuts 261-283 N), so it is out; set those knobs to re-enable.
 _TRAY_FAST_SET = {"RC_TRAY_DESCENT": "1", "RC_TRAY_SETTLE_SYNC": "1",
                   "RC_TRAY_PLACE_SETTLE": "0",
-                  "RC_TRAY_PREGRIP": "0", "RC_TRAY_PICK_SETTLE": "4"}  # last two: heavy (quick-grasp) parts only
+                  "RC_TRAY_PREGRIP": "0", "RC_TRAY_PICK_SETTLE": "4",  # these two: heavy (quick-grasp) parts only
+                  "RC_TRAY_APPROACH2": "1", "RC_TRAY_LOOK_HOLD": "1", "RC_TRAY_CORR_SKIP": "1"}
 
 
 # The public tasks run on the real arm in the final, unchanged; keep them on the arm-checked timing and give the
@@ -1023,7 +1024,7 @@ class Expert:
                 floor = max(floor - 0.001, 0.0005)
                 p = self.grasp_tcp(centre, R, width, depth, floor=floor)
             if refine is not None:  # look again from just above with the wrist camera
-                yield from self._hold(3)
+                yield from self._hold(int(_tray_knob("RC_TRAY_LOOK_HOLD", "3")) if self._tray_goal else 3)
                 yield SYNC
                 p0, R0 = self.pose(name)
                 fresh = name in getattr(self, "_fresh_topple", set())
@@ -1039,12 +1040,21 @@ class Expert:
                     p1, R1 = self.pose(name)
                     centre, R = _rigid_correct(centre, R, p0, R0, p1, R1, self.part(name).shape)
                     p = self.grasp_tcp(centre, R, width, depth, floor=floor)
-                    yield from self._move(p - R[:, 2] * approach, R, speed=0.10, fine=True)
+                    pre_new = p - R[:, 2] * approach
+                    skip = (self._tray_goal and _tray_knob("RC_TRAY_CORR_SKIP", "0") == "1" and
+                            float(np.linalg.norm(pre_new - self.tcp()[0])) < 0.003)
+                    if not skip:  # a sub-3 mm correction is absorbed by the descent itself
+                        yield from self._move(pre_new, R, speed=0.10, fine=True)
             tray_quick = self._tray_goal and quick
             yield from self._set_grip(cmd_for_gap(gap), steps=int(_tray_knob("RC_TRAY_PREGRIP", "2")) if tray_quick else 2)
             # The grasp itself stays slow in every mode: small parts (the 9 g M16 bolt) are knocked or
             # dropped by a faster descent, a shorter close or a quicker lift.
             down = float(_tray_knob("RC_TRAY_GRASP_SPEED", "0.20")) if tray_quick else (0.20 if quick else 0.12)
+            if self._tray_goal and _tray_knob("RC_TRAY_APPROACH2", "0") == "1":
+                # two-phase descent: quick to 2 cm above the grasp, the usual speed for the last 2 cm
+                stop = p - R[:, 2] * 0.02
+                if float(np.linalg.norm(stop - self.tcp()[0])) > 0.005:
+                    yield from self._move(stop, R, speed=float(_tray_knob("RC_TRAY_APPROACH2_SPEED", "0.30")), fine=True)
             yield from self._move(p, R, speed=down, fine=True)
             yield from self._settle(max_steps=int(_tray_knob("RC_TRAY_PICK_SETTLE", "25")) if tray_quick else 25)
             z0 = self.pose(name)[0][2]
