@@ -1,0 +1,5 @@
+build order: 503e9ff, 214fc13, 24c75cb, 9cb3e67
+Original nine, added constraints ±0.03: 0/9 matched (9 candidates)
+Original nine, added constraints ±0.05: 0/9 matched (9 candidates)
+All four constraints ±0.05: 0/29 matched (35 candidates)
+validated same-container pairs: 39
