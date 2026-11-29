@@ -374,7 +374,7 @@ def topple_fast(key: str) -> bool:
     # Hidden tasks in SIMULATION only (sim_cam): quick topples "place,path,drop" by default (a toppled M30 bolt still
     # keeps the old drop, see Expert._drop_tilted). Camera, measure mode, two-bolt M16-then-M24 (the H4 family) s0-31:
     # +0.61 (se 0.27), 14 up / 3 down, -21 steps, 0 unfinished; real mode keeps the old topples.
-    v = os.environ.get("RC_TOPPLE_FAST", "place,path,drop" if TASK_SCOPE.get("sim_cam") is True else "0").strip().lower()
+    v = os.environ.get("RC_TOPPLE_FAST", "0").strip().lower()
     if not _speedups_here():  # public fixture task in sim only: RC_FIX_TOPPLE_FAST (same parts, e.g. "place")
         v = _fix_sim("RC_FIX_TOPPLE_FAST") or "0"
     if v in ("", "0", "off", "none"):
