@@ -1,0 +1,31 @@
+task,seed,arm,sha,pair_id,score,steps,q,q_limit,success,goals_met,protective_stop,sim_cam,peak_flange_mps,would_force_stop
+var_bolt_through_washer,2,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,4f28f2c1519a42298e80aeab234c2f52,93.41,335,1.0,,True,"[True, True]",,True,0.440583156827209,False
+var_bolt_through_washer,2,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,4f28f2c1519a42298e80aeab234c2f52,93.15,341,0.9997200341068475,bolt_m30x100 position,True,"[True, True]",,True,0.440583156827209,False
+var_bolt_through_washer,5,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,6ab6386ce4b14fae94406ad7c2203338,92.94,346,1.0,,True,"[True, True]",,True,0.44711582481801826,False
+var_bolt_through_washer,5,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,6ab6386ce4b14fae94406ad7c2203338,92.69,352,1.0,,True,"[True, True]",,True,0.44711582481801826,False
+var_bolt_through_washer,7,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,173ca7acea534ec1ab72e0d934be2e58,93.15,341,1.0,,True,"[True, True]",,True,0.4469427434754091,False
+var_bolt_through_washer,7,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,173ca7acea534ec1ab72e0d934be2e58,92.9,347,1.0,,True,"[True, True]",,True,0.4469427434754091,False
+var_bolt_through_washer,9,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,31bd8fcd265244009d690216496f5768,91.45,340,0.9246113438435054,washer_m33 position,True,"[True, True]",,True,0.44844039988457823,False
+var_bolt_through_washer,9,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,31bd8fcd265244009d690216496f5768,92.76,346,0.9920274496120929,washer_m33 position,True,"[True, True]",,True,0.44844039988457823,False
+var_bolt_through_washer,11,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,d9503741110c4b51badce7060bd5d2d2,92.98,345,1.0,,True,"[True, True]",,True,0.4450552165798895,False
+var_bolt_through_washer,11,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,d9503741110c4b51badce7060bd5d2d2,92.73,351,1.0,,True,"[True, True]",,True,0.4450552165798895,False
+var_bolt_through_washer,14,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,c907296e8ea64647a428758fa1670cef,92.35,340,0.9635603347268593,washer_m33 position,True,"[True, True]",,True,0.4469612464245936,False
+var_bolt_through_washer,14,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,c907296e8ea64647a428758fa1670cef,92.94,346,1.0,,True,"[True, True]",,True,0.4469612464245936,False
+var_bolt_through_washer,19,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,2431a7fda69540d7a41b7d8bbedb2792,85.8,356,0.7014685048130075,washer_m33 position,True,"[True, True]",,True,0.44360440995177053,False
+var_bolt_through_washer,19,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,2431a7fda69540d7a41b7d8bbedb2792,92.29,362,1.0,,True,"[True, True]",,True,0.44360440995177053,False
+var_bolt_through_washer,29,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,c626450a692a46a5a2389b3cf7bafbf6,93.19,340,1.0,,True,"[True, True]",,True,0.4470686712478472,False
+var_bolt_through_washer,29,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,c626450a692a46a5a2389b3cf7bafbf6,92.94,346,1.0,,True,"[True, True]",,True,0.4470686712478472,False
+var_bolt_through_washer,33,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,253b2981eaae46258a39712faffdcfa5,90.67,342,0.8944108302320016,washer_m33 position,True,"[True, True]",,True,0.4465257816238004,False
+var_bolt_through_washer,33,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,253b2981eaae46258a39712faffdcfa5,92.86,348,1.0,,True,"[True, True]",,True,0.4465257816238004,False
+var_bolt_through_washer,38,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,87fcbc93f16d4951b28bd744a86a4152,93.15,341,1.0,,True,"[True, True]",,True,0.44186496191664093,False
+var_bolt_through_washer,38,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,87fcbc93f16d4951b28bd744a86a4152,92.9,347,1.0,,True,"[True, True]",,True,0.44186496191664093,False
+var_bolt_through_washer,43,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,010b0228dcbb4dbd994091b2508fdd11,92.82,349,1.0,,True,"[True, True]",,True,0.44621043818959777,False
+var_bolt_through_washer,43,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,010b0228dcbb4dbd994091b2508fdd11,92.57,355,1.0,,True,"[True, True]",,True,0.44621043818959777,False
+var_bolt_through_washer,45,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,3e2ddf9df89743229dc04817e978d39f,93.37,336,1.0,,True,"[True, True]",,True,0.4490908390169747,False
+var_bolt_through_washer,45,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,3e2ddf9df89743229dc04817e978d39f,92.94,342,0.9926674133680297,bolt_m30x100 position,True,"[True, True]",,True,0.4490908390169747,False
+var_bolt_through_washer,50,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,db513933d7964fdbabaabd3b1ae5ae0e,90.31,348,0.8885898269314026,washer_m33 position,True,"[True, True]",,True,0.43742970191265196,False
+var_bolt_through_washer,50,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,db513933d7964fdbabaabd3b1ae5ae0e,92.61,354,1.0,,True,"[True, True]",,True,0.43742970191265196,False
+var_bolt_through_washer,56,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,d4c560ff1fe944898f1464ea646471c5,92.69,352,1.0,,True,"[True, True]",,True,0.44503897151405925,False
+var_bolt_through_washer,56,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,d4c560ff1fe944898f1464ea646471c5,92.45,358,1.0,,True,"[True, True]",,True,0.44503897151405925,False
+var_bolt_through_washer,62,close8_on,236d3246305621b21f1f1d27cb5faed87a8b3b51,c0937ebe0996469a8631c5082a8636bf,90.93,335,0.8942474096700491,washer_m33 position,True,"[True, True]",,True,0.44736847140925173,False
+var_bolt_through_washer,62,close8_off,baa9c5322b6634d472926a32d53a92fbbb60be0a,c0937ebe0996469a8631c5082a8636bf,92.86,341,0.9873006858512643,washer_m33 position,True,"[True, True]",,True,0.44736847140925173,False
