@@ -101,6 +101,22 @@ def _nut_inhand_shift(env, name: str, part) -> None:
     env.held = (held[0], held[1], np.asarray(held[2], float) + np.array([0.0, float(v) * 1e-3, 0.0]))
 
 
+def _bolt_inhand_shift(env, name: str, part, knob: str, default: str = "") -> None:
+    """Add a tool-frame offset "x,y,z" mm (env `knob`, else `default`; "0"/"" = off) to a held bolt's offset in the
+    world model right after its grasp, for bolt sizes in RC_BOLT_INHAND_SIZES (default m30). The sim 2F-140's pads
+    sit ~0.6 mm off the TCP along tool +Y. Hidden tasks only; a true-pose env (no 3-tuple `held`) is untouched.
+    Shank grip into a bore: on by default at 0,0.68,0 (paired camera A/B on 5 M30-bore proxies: +1.54, Q +0.09)."""
+    v = os.environ.get(knob, default).strip()
+    if v in ("", "0", "off") or not _speedups_here():
+        return
+    size = part.part_id.split("_")[1].split("x")[0]
+    if size not in os.environ.get("RC_BOLT_INHAND_SIZES", "m30").split(","):
+        return
+    held = getattr(env, "held", None)
+    if isinstance(held, tuple) and len(held) == 3 and held[0] == name:
+        env.held = (held[0], held[1], np.asarray(held[2], float) + np.array([float(x) for x in v.split(",")]) * 1e-3)
+
+
 def _tray_knob(name: str, off: str) -> str:
     if name in os.environ:
         return os.environ[name]
@@ -1669,6 +1685,7 @@ class Expert:
             if not self._grasp_reachable(R, centre, width, part.lying_radius):
                 return False
             yield from self._pick(name, R, centre, width, depth=part.lying_radius)
+            _bolt_inhand_shift(self.env, name, part, "RC_HEAD_INHAND_MM")
         pp, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 0], UP)) @ Rp
         d = self.env.data
@@ -1709,6 +1726,7 @@ class Expert:
             if self._grasp_reachable(R, centre, width):
                 break
         yield from self._pick(name, R, centre, width)
+        _bolt_inhand_shift(self.env, name, part, "RC_SHANK_INHAND_MM", "0,0.68,0")
         pp, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 0], UP)) @ Rp
         # Shank tip just inside the hole's chamfer, then let go: it drops in and seats on its head.
