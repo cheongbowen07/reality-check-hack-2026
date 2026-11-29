@@ -915,7 +915,7 @@ class Expert:
               depth: float = 0.016, approach: float = 0.07, floor: float = TABLE_CLEAR,
               carry: float = 1.0, lift: float = 0.10, close_gap: float | None = None,
               ramp: int = 0, attempts: int = 1, retry_offset: np.ndarray | None = None,
-              quick: bool | None = None) -> Iterator[JointDelta]:
+              quick: bool | None = None, allow_flip: bool = True) -> Iterator[JointDelta]:
         gap = min(0.125, width + 0.035)
         if not self._grasp_reachable(R, centre, width, depth, floor, approach):
             # Near the edge of reach a straight-down grasp puts the wrist past the safety box: lean the
@@ -929,7 +929,8 @@ class Expert:
                     if self._grasp_reachable(Rt, centre, width, depth, floor, approach):
                         R = Rt
                         break
-        R = self._pick_orientation(centre, R, width, depth, floor, approach)
+        if allow_flip:
+            R = self._pick_orientation(centre, R, width, depth, floor, approach)
         p = self.grasp_tcp(centre, R, width, depth, floor=floor)
         pre = p - R[:, 2] * approach
         self.grip = max(self.grip, cmd_for_gap(gap))
@@ -1591,7 +1592,8 @@ class Expert:
         # tolerance >= 5 mm then reads the miss as seated and the episode runs to the step limit.
         z = seat.top_z + 0.5 * part.thickness + 0.001
         bolt_through = any(g.on == name for g in self.env.task.goals)
-        if os.environ.get("RC_WASHER_RAMP_REL", "1") == "1" and not bolt_through:
+        if os.environ.get("RC_WASHER_RAMP_REL", "1") == "1" and (
+                not bolt_through or os.environ.get("RC_BTW_HEAD", "0") == "1"):
             # Two-stage ramped release: unclamp +1 mm first so the ring drops flat onto the fixture without
             # four-bar-arc fling, then ramp open to +6 mm over 4 steps + 2-step hold before straight lift.
             yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
@@ -1607,7 +1609,7 @@ class Expert:
             yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
                                    release_gap=ww + 0.006, retreat=0.04)
 
-    def _bolt_head_grasp(self, name: str):
+    def _bolt_head_grasp(self, name: str, *, cam_on_head: bool = False):
         """A lying bolt: straight-down grasp across its head, the pads' near edge just past the bearing
         face, so once the bolt is turned head-up nothing of the gripper hangs below the head and it can be
         lowered until almost seated. Returns (R, clamp centre, open width)."""
@@ -1615,7 +1617,7 @@ class Expert:
         pos, rot = self.pose(name)
         h = rot[:, 0]
         h_flat = unit(np.array([h[0], h[1], 0.0]))
-        finger = self.finger_choice(unit(np.cross(UP, h_flat)), at=pos)
+        finger = unit(np.cross(UP, h_flat)) if cam_on_head else self.finger_choice(unit(np.cross(UP, h_flat)), at=pos)
         R = topdown(finger)
         head_c = pos + h * (part.under_head_x + 0.5 * part.head_height)
         centre = pos + h * (part.under_head_x + PAD_HALF_X + 0.001)
@@ -1626,21 +1628,31 @@ class Expert:
         """Grip the head, turn the bolt head-up over its hole, lower it until the pads are just above the
         fixture top (the head a few mm over its seat), let go: it drops in straight and centred."""
         part = self.part(name)
-        R, centre, width = self._bolt_head_grasp(name)
-        if not self._grasp_reachable(R, centre, width, part.lying_radius):
-            return False
-        yield from self._pick(name, R, centre, width, depth=part.lying_radius)
+        goal = next((g for g in self.env.task.goals if g.part == name), None) or _Goal(name, seat.seat_id)
+        on_washer = bool(getattr(goal, "on", "")) and os.environ.get("RC_BTW_HEAD", "0") == "1"
+        R, centre, width = self._bolt_head_grasp(name, cam_on_head=on_washer)
+        if on_washer:
+            # Keep the wrist camera (tool -x) on the head side (never flipped to the shank side by
+            # _pick_orientation) so rotating head-up never folds wrist_3 into forearm_collision.
+            p_g = self.grasp_tcp(centre, R, width, part.lying_radius, floor=TABLE_CLEAR)
+            if not (self._reachable(p_g, R) and self._reachable(p_g - R[:, 2] * 0.07, R)):
+                return False
+            yield from self._pick(name, R, centre, width, depth=part.lying_radius, allow_flip=False)
+        else:
+            if not self._grasp_reachable(R, centre, width, part.lying_radius):
+                return False
+            yield from self._pick(name, R, centre, width, depth=part.lying_radius)
         pp, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 0], UP)) @ Rp
         d = self.env.data
         p_site, R_site = d.site_xpos[self.env.tip].copy(), d.site_xmat[self.env.tip].reshape(3, 3).copy()
         R_t = R_part @ (R_site.T @ Rp).T
         o_in = R_site.T @ (pp - p_site)
-        goal = next((g for g in self.env.task.goals if g.part == name), None) or _Goal(name, seat.seat_id)
         z0 = float(self.env.seated_pose(goal)[0][2])
         p_t = np.array([seat.xy[0], seat.xy[1], z0]) - R_t @ o_in
         low = self.pad_lowest(p_t, R_t, part.across_flats)
-        z = z0 + max(0.001, seat.top_z + float(os.environ.get("RC_HEAD_PAD_CLEAR", "0.002")) - low)
+        w_thick = self.part(goal.on).thickness if on_washer else 0.0
+        z = z0 + max(0.001, seat.top_z + w_thick + float(os.environ.get("RC_HEAD_PAD_CLEAR", "0.002")) - low)
         if os.environ.get("RC_HEAD_GENTLE", "1") == "1":
             # unclamp just clear of the head's corners and lift the pads off straight up, then open: a full
             # open swings the pads on their four-bar arc and nudges the head off-centre
@@ -1658,7 +1670,8 @@ class Expert:
         head = os.environ.get("RC_BOLT_HEAD", "0")
         goal = next((g for g in self.env.task.goals if g.part == name), None)
         size = part.part_id.split("_")[1].split("x")[0]  # "m30"
-        if head == "1" or (head not in ("", "0") and size in head.split(",") and not getattr(goal, "on", "")):
+        btw_head = os.environ.get("RC_BTW_HEAD", "0") == "1" and bool(getattr(goal, "on", ""))
+        if btw_head or head == "1" or (head not in ("", "0") and size in head.split(",") and not getattr(goal, "on", "")):
             # a head grip lowers the bolt until the head is just over its seat (no drop down the hole); per size
             # because it helps the M30 (flat-face seat) but not the M24 (sim_bolt_to_hole, 16 true-pose seeds each)
             done = yield from self._bolt_to_hole_by_head(name, seat)
