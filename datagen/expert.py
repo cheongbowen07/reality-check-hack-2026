@@ -90,7 +90,7 @@ def _public_sim_here(kind: str) -> bool:
     "tray,nut,fix"; "none" turns it off). On the real cell real_mode is True, so the arm path is unchanged."""
     if TASK_SCOPE.get("task_id", "") not in PUBLIC_TASK_IDS or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_PUBLIC", "tray,nut,fix,traycarry").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_PUBLIC", "tray,nut,traycarry").split(",")}
 
 
 def _fix_sim(knob: str) -> str | None:
@@ -212,7 +212,7 @@ def topple_fast(key: str) -> bool:
     repick (low transit to the toppled part when the way is clear), j6 (well away from the fixture, the drop
     pose with the least wrist-3 turn even if the gripper body faces the block), quick16 (quick grasp for any
     bolt being toppled)."""
-    v = os.environ.get("RC_TOPPLE_FAST", "place,path").strip().lower()
+    v = os.environ.get("RC_TOPPLE_FAST", "0").strip().lower()
     if not _speedups_here():  # public fixture task in sim only: RC_FIX_TOPPLE_FAST (same parts, e.g. "place")
         v = _fix_sim("RC_FIX_TOPPLE_FAST") or "0"
     if v in ("", "0", "off", "none"):
