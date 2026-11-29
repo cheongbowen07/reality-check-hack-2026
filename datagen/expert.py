@@ -73,6 +73,21 @@ def _tray_knob(name: str, off: str) -> str:
         return _TRAY_FAST_SET.get(name, off)
     return off
 
+
+def topple_fast(key: str) -> bool:
+    """RC_TOPPLE_FAST: quicker topples (default off). "1"/"all" turns on every part but quick16, or a comma
+    list of: place (no transit up to 30 cm and back inside the drop), drop (one quick descent, no settle,
+    shorter release), path (lift, carry and tilt as one path, low near the fixture when clear of it),
+    repick (low transit to the toppled part when the way is clear), j6 (well away from the fixture, the drop
+    pose with the least wrist-3 turn even if the gripper body faces the block), quick16 (quick grasp for any
+    bolt being toppled)."""
+    v = os.environ.get("RC_TOPPLE_FAST", "0").strip().lower()
+    if v in ("", "0", "off", "none"):
+        return False
+    if v in ("1", "all", "on"):
+        return key != "quick16"
+    return key in {x.strip() for x in v.split(",")}
+
 # The real arm's safety configuration (contestants/SAFETY.md; the simulator protective-stops on it):
 # every UR joint origin inside a box in the robot base frame, J1 within HOME +-90 deg, J3 in [-160, -30]
 # deg, and the flange (tool0) at most 0.6 m/s. We plan with margins.
@@ -782,7 +797,7 @@ class Expert:
         yield from self._stream(qs, flange_speed)
 
     def _plan_path(self, waypoints, R: np.ndarray, speed: float = 0.5, corner: float = 0.05, *,
-                   q_start=None) -> list:
+                   q_start=None, rot_window=None) -> list:
         """Joint targets following a polyline from the current TCP through `waypoints` (corners rounded by up to
         `corner` m) with one min-jerk speed profile, orientation slerped along the way. Every point is
         solved by IK from the last (safety-box checked) and the stream is flange-speed limited."""
@@ -819,7 +834,11 @@ class Expert:
             target = dense[k] + (dense[k + 1] - dense[k]) * t
             # rotate over the first ~70% of the path, so the part is settled in its final orientation
             # well before the end (the descent onto a seat is then a straight line)
-            sr = min(1.0, sv / 0.7)
+            if rot_window is None:
+                sr = min(1.0, sv / 0.7)
+            else:  # turn only while the path is between these fractions of its length
+                a_, b_ = rot_window
+                sr = min_jerk(float(np.clip((sv - a_) / max(b_ - a_, 1e-6), 0.0, 1.0)))
             q, ok = self.ik.solve(q, target, slerp(R0, R, sr))
             if not ok:
                 raise ExpertFail(f"IK failed moving to {np.round(target, 3)}")
@@ -898,9 +917,14 @@ class Expert:
         p = self.grasp_tcp(centre, R, width, depth, floor=floor)
         pre = p - R[:, 2] * approach
         self.grip = max(self.grip, cmd_for_gap(gap))
+        low = None
+        if not self.vary and self.fast and topple_fast("repick") and name in getattr(self, "_fresh_topple", set()):
+            low = self._low_transit(name, pre, R)
         if self.vary:  # arrive a little off, then correct at height before the straight descent
             yield from self._transit(pre + self._hover_noise(), R)
             yield from self._move(pre, R, speed=0.10, fine=True)
+        elif low is not None:
+            yield from (self._stream_retime(low) if self.grip >= 0.85 else self._stream(low))
         else:
             yield from self._transit(pre, R)
         refine = getattr(self.env, "refine_part", None)
@@ -974,17 +998,65 @@ class Expert:
         elif self.pose(name)[0][2] - z0 < 0.6 * lift:
             raise ExpertFail(f"grasp of {name} slipped")
 
+    def _low_transit(self, name: str, pre: np.ndarray, R: np.ndarray):
+        """Joint path to a just-toppled part's pre-grasp at ~20 cm instead of the 30 cm transit height, or
+        None: only when the straight way there keeps 4 cm off the fixture's footprint, the pad tips pass
+        2.5 cm over every part near the way, and the gripper, camera and wrist keep 3 cm off the block."""
+        p0, _ = self.tcp()
+        fp = self.env.fixture_pose
+        a, b = np.asarray(p0[:2], float), np.asarray(pre[:2], float)
+        if float(np.linalg.norm(b - a)) > 0.30:
+            return None
+        if min(fp.distance(a + (b - a) * t) for t in np.linspace(0.0, 1.0, 11)) < 0.04:
+            return None
+
+        def seg_dist(c):
+            t = float(np.clip((c - a) @ (b - a) / max(float((b - a) @ (b - a)), 1e-9), 0.0, 1.0))
+            return float(np.linalg.norm(a + t * (b - a) - c))
+        z = max(0.20, float(p0[2]), float(pre[2]) + 0.02)
+        for n in self.env._parts:  # open pad tips are up to ~14 cm below the TCP
+            if n != name and seg_dist(np.asarray(self.pose(n)[0][:2], float)) < 0.10:
+                z = max(z, self._part_top(n) + 0.025 + tip_for_gap(0.0))
+        if z > TRANSIT_Z - 0.02:
+            return None
+        try:
+            qs = self._plan_transit(pre, R, z, self.q)
+        except ExpertFail:
+            return None
+        if self.ik.arm_fixture_clearance(qs, self._grip_opening(), fp) < 0.03:
+            return None
+        return qs
+
+    def _part_top(self, name: str) -> float:
+        """Highest point of a part (conservative, from its pose and size)."""
+        part = self.part(name)
+        pos, rot = self.pose(name)
+        if part.shape == "bolt":
+            a, r = rot[:, 0], part.across_flats / math.sqrt(3)
+            az = min(1.0, abs(float(a[2])))
+            ends = (pos + a * part.head_local_x, pos + a * part.tip_x)
+            return max(float(e[2]) for e in ends) + r * math.sqrt(max(0.0, 1.0 - az * az)) + 0.005
+        a, half = rot[:, 2], 0.5 * part.thickness
+        r = part.outer_diameter / 2 if part.shape == "washer" else part.across_flats / math.sqrt(3)
+        az = min(1.0, abs(float(a[2])))
+        return float(pos[2]) + half * az + r * math.sqrt(max(0.0, 1.0 - az * az)) + 0.005
+
     def _quick_grasp(self, part, quick=None):
         pid = getattr(part, "part_id", "")
         if quick is None:
             quick = pid.startswith("nut")
+        if quick and getattr(self, "_topple_any_quick", False) and pid.startswith("bolt"):
+            return os.environ.get("RC_QUICK_GRASP", "1") == "1"
         return bool(quick) and os.environ.get("RC_QUICK_GRASP", "1") == "1" and pid in QUICK_GRASP_PARTS
 
     def _place(self, name: str, p_part: np.ndarray, R_part: np.ndarray, above: float = 0.06,
                release_gap: float | None = None, retreat: float = 0.08,
                face_outward: bool = False, on_fixture: bool = True, clear_block: bool = False,
-               allow_flip: bool = True, settle: bool = True) -> Iterator[JointDelta]:
-        """Move so the held part reaches (p_part, R_part), release, back off along the approach."""
+               allow_flip: bool = True, settle: bool = True, transit: bool = True,
+               quick_drop: bool = False) -> Iterator[JointDelta]:
+        """Move so the held part reaches (p_part, R_part), release, back off along the approach.
+        transit=False: already at the hover (a topple drop), only correct to it there. quick_drop: a part
+        let go to fall over (precision does not matter): one quick descent, no settle, shorter release."""
         p_tcp, R_tcp = self.tcp()
         pp, Rp = self.pose(name)
         # In-hand transform from the live state (the commanded TCP matches the real one once settled).
@@ -1062,6 +1134,8 @@ class Expert:
         elif route is not None:
             qs, p_t, flange_speed, p_part, R_part, R_t = route
             yield from self._stream_tray_carry(qs, flange_speed)
+        elif not transit:
+            yield from self._move(hover, R_t, speed=0.20, fine=True)
         else:
             yield from self._transit(hover, R_t)
         refine = getattr(self.env, "refine_fixture", None)
@@ -1080,7 +1154,9 @@ class Expert:
                     R_t = R_part @ R_in.T
                     p_t = p_part - R_t @ o_in
                     yield from self._move(p_t + UP * above, R_t, speed=0.10, fine=True)
-        if self.fast and self._tray_goal and _tray_knob("RC_TRAY_DESCENT", "0") == "1":
+        if quick_drop:
+            yield from self._move(p_t, R_t, speed=0.20, fine=True)
+        elif self.fast and self._tray_goal and _tray_knob("RC_TRAY_DESCENT", "0") == "1":
             # no 2 cm up-and-back when the hover is at or under 2 cm (a washer lets go from the hover itself)
             if float(self.tcp()[0][2] - p_t[2]) > 0.021:
                 yield from self._move(p_t + UP * 0.02, R_t, speed=0.20, fine=True)
@@ -1091,10 +1167,13 @@ class Expert:
             yield from self._move(p_t, R_t, speed=0.06, fine=True)
         else:
             yield from self._move(p_t, R_t, speed=0.08, fine=True)
-        if settle and not (tray is not None and self._tray_goal and _tray_knob("RC_TRAY_PLACE_SETTLE", "1") == "0"):
+        if settle and not quick_drop and not (tray is not None and self._tray_goal and _tray_knob("RC_TRAY_PLACE_SETTLE", "1") == "0"):
             yield from self._settle(max_steps=12)
         gap = release_gap if release_gap is not None else 0.125
-        yield from self._set_grip(cmd_for_gap(gap), steps=int(self._v(10, int(os.environ.get("RC_RELEASE_STEPS", "6")))))
+        rel_steps = int(self._v(10, int(os.environ.get("RC_RELEASE_STEPS", "6"))))
+        if quick_drop:
+            rel_steps = min(rel_steps, int(os.environ.get("RC_TOPPLE_RELEASE", "4")))
+        yield from self._set_grip(cmd_for_gap(gap), steps=rel_steps)
         hook = getattr(self.env, "on_release", None)
         if hook is not None:
             hook(name, p_part, R_part)  # where the part should now be
@@ -1688,7 +1767,9 @@ class Expert:
                         q, _ = self.ik.solve(self.q, p_t, R_t, iters=200)
                         j6 = abs(float(q[5]) - float(self.q[5]))
                     outward = float(-R_t[:, 2] @ out)
-                    cands.append((ok1 and ok2, outward > -0.2, -j6, outward, room1, Rc, p_part))
+                    # well away from the block the body may face it: least wrist-3 turn first
+                    away = topple_fast("j6") and self.env.fixture_pose.distance(xy) > 0.10
+                    cands.append((ok1 and ok2, away or outward > -0.2, -j6, outward, room1, Rc, p_part))
             cands.sort(key=lambda c: c[:5], reverse=True)
             cands = [(c[0], c[3], c[4], c[5], c[6]) for c in cands]
             if cands[0][0]:
@@ -1708,16 +1789,22 @@ class Expert:
         t = float(np.clip((fxy - a) @ (b - a) / max(float((b - a) @ (b - a)), 1e-9), 0.0, 1.0))
         clear = float(np.linalg.norm(a + t * (b - a) - fxy)) > 0.20
         z_low = max(0.18 if clear else TRANSIT_Z, float(p_now[2]))
-        if p_now[2] < z_low - 0.005:
-            yield from self._move(np.array([p_now[0], p_now[1], z_low]), R_now, speed=0.25)
-        yield from self._move(np.array([xy[0], xy[1], z_low]), R_now, speed=0.40)
         R_t = R_part @ R_in.T
         p_t = p_part - R_t @ o_in
         hover = p_t + UP * 0.05
-        yield from self._move(np.array([hover[0], hover[1], max(hover[2], z_low)]), R_t, speed=0.25)
-        yield from self._move(hover, R_t, speed=0.20)
+        qs = self._drop_path(name, p_now, R_now, hover, R_t, R_in, o_in, z_low, clear, lowest_local) \
+            if topple_fast("path") else None
+        if qs is not None:
+            yield from self._stream(qs)
+        else:
+            if p_now[2] < z_low - 0.005:
+                yield from self._move(np.array([p_now[0], p_now[1], z_low]), R_now, speed=0.25)
+            yield from self._move(np.array([xy[0], xy[1], z_low]), R_now, speed=0.40)
+            yield from self._move(np.array([hover[0], hover[1], max(hover[2], z_low)]), R_t, speed=0.25)
+            yield from self._move(hover, R_t, speed=0.20)
         yield from self._place(name, p_part, R_part, above=0.05, retreat=0.06, on_fixture=False,
-                               allow_flip=False)
+                               allow_flip=False, transit=not topple_fast("place"),
+                               quick_drop=topple_fast("drop"))
         p, R = self.tcp()
         yield from self._move(np.array([p[0], p[1], max(p[2], 0.20)]), R, speed=0.25)
         policy_side = getattr(self.env, "refine_part", None) is not None
@@ -1731,6 +1818,55 @@ class Expert:
                 break
         if observe:
             yield from self._reobserve([name])
+
+    def _drop_path(self, name, p_now, R_now, hover, R_t, R_in, o_in, z_low, clear, lowest_local):
+        """One joint path (no stops) for a topple drop: up, across while tilting, down to the hover (the tilt
+        done before the descent), or None. Clear of the fixture: at z_low. Near it: the lowest height (just
+        above the hover, then 24 cm, then the 30 cm the stepwise route uses) where, once the path leaves the
+        straight rise, the gripper, camera and wrist keep 3 cm from the block and the held part stays out of
+        the block's footprint or 1.5 cm above its top (and off the table)."""
+        z_base = max(float(p_now[2]), float(hover[2]))
+        zs = [z_low] if clear else [z_base + 0.03, 0.24, TRANSIT_Z]
+        top = max([seat.top_z for seat in self.env.seats.values()] or [0.115])
+        fp = self.env.fixture_pose
+        part = self.part(name)
+        r_part = part.outer_diameter / 2 if part.shape == "washer" else part.across_flats / math.sqrt(3)
+        for z_c in sorted({min(TRANSIT_Z, max(z, z_base)) for z in zs}):
+            L1 = max(0.0, z_c - float(p_now[2]))
+            L2 = float(np.linalg.norm(hover[:2] - p_now[:2]))
+            L3 = z_c - float(hover[2])
+            L = max(L1 + L2 + L3, 1e-6)
+            try:
+                cand = self._plan_path([np.array([p_now[0], p_now[1], z_c]), np.array([hover[0], hover[1], z_c]),
+                                        hover], R_t, speed=0.45, rot_window=(L1 / L, (L1 + L2) / L))
+            except ExpertFail:
+                continue
+            moved = []
+            for q in cand:
+                ps, Rs = self.ik.fk(q)
+                if float(np.linalg.norm(ps[:2] - p_now[:2])) > 0.005 or rot_angle(Rs, R_now) > 0.01:
+                    moved.append(q)
+            if self.ik.arm_fixture_clearance(moved, self._grip_opening(), fp) < 0.03:
+                continue
+            ok = True
+            for q in moved:
+                ps, Rs = self.ik.fk(q)
+                Rq = Rs @ R_in
+                pq = ps + Rs @ o_in
+                if float(pq[2]) - lowest_local(Rq) < 0.004:
+                    ok = False
+                    break
+                if part.shape == "bolt":
+                    ends = (pq + Rq[:, 0] * part.head_local_x, pq + Rq[:, 0] * part.tip_x)
+                    pts = (ends[0], 0.5 * (ends[0] + ends[1]), ends[1])
+                else:
+                    pts = (pq,)
+                if any(float(x[2]) - r_part < top + 0.015 and fp.distance(x[:2]) < r_part + 0.015 for x in pts):
+                    ok = False
+                    break
+            if ok:
+                return cand
+        return None
 
     def _wrist_look(self, name: str):
         """After a topple, look down at where the part fell with the wrist camera from ~19 cm above,
@@ -1904,7 +2040,12 @@ class Expert:
         start = self.pose(name)[0][:2].copy()
         R, p, width = self._bolt_head_down_grasp(name)
         # in-hand precision does not matter for a part about to be dropped: heavy bolts take the quick grasp
-        yield from self._pick_at(name, R, p, width, lift=0.05, quick=os.environ.get("RC_TOPPLE_QUICK", "1") == "1")
+        quick = os.environ.get("RC_TOPPLE_QUICK", "1") == "1"
+        self._topple_any_quick = quick and topple_fast("quick16")
+        try:
+            yield from self._pick_at(name, R, p, width, lift=0.05, quick=quick)
+        finally:
+            self._topple_any_quick = False
         _, Rp = self.pose(name)
         R_up = rot_axis(*_align(Rp[:, 0], DOWN)) @ Rp  # straighten first (head down)
         _, Rt = self.tcp()
