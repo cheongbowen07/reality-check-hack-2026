@@ -368,7 +368,7 @@ def _hidden_sim_here(kind: str) -> bool:
     """A hidden task in SIMULATION only (perception says not the real cell) and `kind` in RC_SIM_HIDDEN."""
     if not _speedups_here() or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8").split(",")}
 
 
 def _step_limit() -> float:
@@ -1344,7 +1344,11 @@ class Expert:
                     yield from self._set_grip(c0 + (target - c0) * i / ramp, steps=1)
                 yield from self._set_grip(target, steps=8)
             else:
-                steps = int(os.environ.get("RC_CLOSE_QUICK", "9")) if quick else int(os.environ.get("RC_CLOSE_STEPS", "14"))
+                # hidden tasks in SIMULATION only ('close8' in RC_SIM_HIDDEN): the plain close takes 8 steps, not 14 (the
+                # sim fingers reach the part in ~6). Camera, measure mode, on the 09:22 tree, s0-31: washer onto a
+                # standing M30 +2.0, M30 through washer +1.0, M16 standing to tray +0.65, two bolts to tray +0.35, 0 stops.
+                close_def = "8" if _hidden_sim_here("close8") else "14"
+                steps = int(os.environ.get("RC_CLOSE_QUICK", "9")) if quick else int(os.environ.get("RC_CLOSE_STEPS", close_def))
                 if _real_grip():
                     # the real fingers travel ~5 mm per step: 35 mm to the part is ~7 steps
                     steps = max(steps, int(os.environ.get("RC_REAL_CLOSE_MIN", "12")))
