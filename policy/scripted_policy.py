@@ -162,6 +162,7 @@ class RCScriptedPolicy(Policy):
         _expert.TASK_SCOPE["task_id"] = str(obs.get("task_id", "") or "")  # speed-ups: hidden tasks only
         _expert.TASK_SCOPE["sim_cam"] = False  # set after perception decides real vs sim (_plan_scene)
         _expert.TASK_SCOPE["real_grip"] = False  # real-cell gripper thresholds (_plan_scene, expert._real_grip)
+        _expert.TASK_SCOPE["m30_bolt"] = False  # sticky per episode: an M30 bolt was seen (expert._step_limit)
         self._emu_gap = None
         w = self.world
         proprio = obs["proprio"]
@@ -211,6 +212,8 @@ class RCScriptedPolicy(Policy):
             else:
                 part_ids[name] = old_id
         w.set_parts([(p.name, part_ids[p.name], p.position, p.rotation) for p in scene.parts])
+        if any(str(pid).startswith("bolt_m30") for pid in part_ids.values()):
+            _expert.TASK_SCOPE["m30_bolt"] = True
         if not only_unmet:
             w.m24_hp_scene_eligible = len(goals) == 1 and (os.environ.get("RC_M24_HP_WASHER_SKIP", "0") != "1" or not any(
                 pid.startswith("washer_") for pid in part_ids.values()))
