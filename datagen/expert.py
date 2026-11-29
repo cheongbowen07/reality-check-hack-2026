@@ -1230,6 +1230,8 @@ class Expert:
             yield from self._settle(max_steps=12)
         gap = release_gap if release_gap is not None else 0.125
         rel_steps = int(self._v(10, int(os.environ.get("RC_RELEASE_STEPS", "6"))))
+        if getattr(self, "_rel_steps_override", None):
+            rel_steps = int(self._rel_steps_override)
         if quick_drop:
             rel_steps = min(rel_steps, int(os.environ.get("RC_TOPPLE_RELEASE", "4")))
         yield from self._set_grip(cmd_for_gap(gap), steps=rel_steps)
@@ -1721,6 +1723,16 @@ class Expert:
             done = yield from self._bolt_to_hole_by_head(name, seat)
             if done:
                 return
+        # Experiment knobs (default off; hidden tasks only; bolt sizes RC_BORE_SIZES, default m24): grasp along the
+        # shank, tip depth at release, release opening and release ramp for the shank drop into a bore.
+        bore_k = _speedups_here() and size in os.environ.get("RC_BORE_SIZES", "m24").split(",")
+
+        def _bk(key, default):
+            v = os.environ.get(key, "").strip() if bore_k else ""
+            return float(v) if v else default
+
+        toward_head = _bk("RC_BORE_TOWARD_HEAD", toward_head)
+        tilt = math.radians(_bk("RC_BORE_TILT_DEG", math.degrees(tilt)))
         for tl in (tilt, 0.0, 2.0 * tilt):  # the tilted grasp can be out of reach near the table edges
             R, centre, width = self._bolt_lying_grasp(name, tilt=tl, toward_head=toward_head)
             if self._grasp_reachable(R, centre, width):
@@ -1730,10 +1742,16 @@ class Expert:
         pp, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 0], UP)) @ Rp
         # Shank tip just inside the hole's chamfer, then let go: it drops in and seats on its head.
-        tip_depth = 0.010
+        # M24 into its bore on hidden tasks: release with the tip 2 mm into the chamfer, not 10 mm (true-pose
+        # oracle, var_bolt_m24_hole + large_of_m16_m24 s0-7: Q 0.759 -> 0.789, 92.69 -> 93.61, 16/16).
+        tip_depth = _bk("RC_BORE_TIP_DEPTH", 0.002 if bore_k else 0.010)
         z = seat.top_z - tip_depth - part.tip_x
-        yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
-                               face_outward=True)
+        self._rel_steps_override = int(_bk("RC_BORE_RELEASE_STEPS", 0)) or None
+        try:
+            yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
+                                   face_outward=True, release_gap=_bk("RC_BORE_RELEASE_GAP", None))
+        finally:
+            self._rel_steps_override = None
         if os.environ.get("RC_BOLT_PRESS", "1") == "1":
             yield from self._press_head(name, seat)
 
