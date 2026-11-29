@@ -165,6 +165,7 @@ class RCScriptedPolicy(Policy):
         w.reset_episode(proprio["joint_pos"], int(obs["step"]), seed=0)
         w.update(proprio)
         self.retries = 0
+        self.topple_retries = 0  # real mode: re-looks after a topple (see act)
         self._phase = "plan"
         self._plan_scene(obs)
         self.expert.reset()
@@ -313,9 +314,20 @@ class RCScriptedPolicy(Policy):
                     self.expert.reset()
                     continue
                 why = self.expert.reason if self.expert.failed else "plan finished but the episode goes on"
-                if self.retries < MAX_RETRIES:
-                    self.retries += 1
-                    print(f"[rc-scripted] retry {self.retries}: {why}", flush=True)
+                # Real cell: the wrist re-look (refine_part) is unavailable, so every topple ends in "lost track of X
+                # after putting it down" and a recovery (home, re-plan from the side views). That is the intended way
+                # to re-find a toppled part there, so it gets its own budget instead of using up MAX_RETRIES
+                # (forced-real fixture: 6/96 reps used both retries this way, one miss from giving up).
+                # RC_REAL_TOPPLE_RETRIES=0 restores the old counting; reps that finish today are unchanged.
+                topple_free = (getattr(self.estimator, "real_mode", False) is True
+                               and "after putting it down" in str(why)
+                               and self.topple_retries < int(os.environ.get("RC_REAL_TOPPLE_RETRIES", "4")))
+                if topple_free or self.retries < int(os.environ.get("RC_RETRIES", MAX_RETRIES)):  # env read per call (tests)
+                    if topple_free:
+                        self.topple_retries += 1
+                    else:
+                        self.retries += 1
+                    print(f"[rc-scripted] retry {self.retries}+{self.topple_retries}: {why}", flush=True)
                     self.world.held = None
                     self.expert.start_recovery()
                     self._phase = "recover"
