@@ -159,6 +159,7 @@ class RCScriptedPolicy(Policy):
 
         from datagen import expert as _expert
         _expert.TASK_SCOPE["task_id"] = str(obs.get("task_id", "") or "")  # speed-ups: hidden tasks only
+        _expert.TASK_SCOPE["sim_cam"] = False  # set after perception decides real vs sim (_plan_scene)
         w = self.world
         proprio = obs["proprio"]
         w.reset_episode(proprio["joint_pos"], int(obs["step"]), seed=0)
@@ -176,6 +177,9 @@ class RCScriptedPolicy(Policy):
         w = self.world
         proprio = obs["proprio"]
         scene = self.estimator.estimate(self._images(obs), proprio, obs)
+        from datagen import expert as _expert
+        # public-task sim-only knobs (_public_sim_here): only when perception says this is NOT the real cell
+        _expert.TASK_SCOPE["sim_cam"] = getattr(self.estimator, "real_mode", True) is False
         w.set_fixture(*scene.fixture)
         _apply_task_size_prior(scene.parts, str(obs.get("task_id", "")))
         part_ids = {p.name: p.part_id for p in scene.parts}

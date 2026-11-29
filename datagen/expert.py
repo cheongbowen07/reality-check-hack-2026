@@ -82,6 +82,16 @@ def _speedups_here() -> bool:
     return bool(tid) and tid not in PUBLIC_TASK_IDS
 
 
+def _public_sim_here(kind: str) -> bool:
+    """A public task in SIMULATION only: never on the real arm. True only when the task is public, the policy's
+    perception decided this episode is NOT the real cell (estimator.real_mode is False, set by scripted_policy
+    as TASK_SCOPE["sim_cam"] = True; unknown/real -> False), and `kind` is in RC_SIM_PUBLIC (default
+    "tray,nut"; "none" turns it off). On the real cell real_mode is True, so the arm path is unchanged."""
+    if TASK_SCOPE.get("task_id", "") not in PUBLIC_TASK_IDS or TASK_SCOPE.get("sim_cam") is not True:
+        return False
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_PUBLIC", "tray,nut").split(",")}
+
+
 def _nut_inhand_shift(env, name: str, part) -> None:
     """The sim 2F-140's pads sit off the TCP along tool +Y (right pad +9.85 mm, left -8.63 mm at equal driver
     angles), so a gripped part ends about +0.68 mm along tool +Y of the pose the world model froze at the
@@ -91,7 +101,7 @@ def _nut_inhand_shift(env, name: str, part) -> None:
     a comma list of part ids, e.g. nut_m30). A true-pose env (no 3-tuple `held`) is left alone."""
     v = os.environ.get("RC_NUT_INHAND_Y_MM", "0.68").strip().lower()
     parts = os.environ.get("RC_NUT_INHAND_PARTS", "all").strip().lower()
-    if v in ("", "0", "off") or not _speedups_here():
+    if v in ("", "0", "off") or not (_speedups_here() or _public_sim_here("nut")):
         return
     if parts != "all" and part.part_id not in {x.strip() for x in parts.split(",")}:
         return
@@ -120,7 +130,7 @@ def _bolt_inhand_shift(env, name: str, part, knob: str, default: str = "") -> No
 def _tray_knob(name: str, off: str) -> str:
     if name in os.environ:
         return os.environ[name]
-    if os.environ.get("RC_TRAY_FAST", "1") == "1" and _speedups_here():
+    if os.environ.get("RC_TRAY_FAST", "1") == "1" and (_speedups_here() or _public_sim_here("tray")):
         return _TRAY_FAST_SET.get(name, off)
     return off
 
