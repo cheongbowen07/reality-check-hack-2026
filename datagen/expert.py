@@ -1593,7 +1593,7 @@ class Expert:
         z = seat.top_z + 0.5 * part.thickness + 0.001
         bolt_through = any(g.on == name for g in self.env.task.goals)
         if os.environ.get("RC_WASHER_RAMP_REL", "1") == "1" and (
-                not bolt_through or os.environ.get("RC_BTW_HEAD", "0") == "1"):
+                not bolt_through or os.environ.get("RC_BTW_HEAD", "1") == "1"):
             # Two-stage ramped release: unclamp +1 mm first so the ring drops flat onto the fixture without
             # four-bar-arc fling, then ramp open to +6 mm over 4 steps + 2-step hold before straight lift.
             yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
@@ -1629,7 +1629,7 @@ class Expert:
         fixture top (the head a few mm over its seat), let go: it drops in straight and centred."""
         part = self.part(name)
         goal = next((g for g in self.env.task.goals if g.part == name), None) or _Goal(name, seat.seat_id)
-        on_washer = bool(getattr(goal, "on", "")) and os.environ.get("RC_BTW_HEAD", "0") == "1"
+        on_washer = bool(getattr(goal, "on", "")) and os.environ.get("RC_BTW_HEAD", "1") == "1"
         R, centre, width = self._bolt_head_grasp(name, cam_on_head=on_washer)
         if on_washer:
             # Keep the wrist camera (tool -x) on the head side (never flipped to the shank side by
@@ -1670,7 +1670,7 @@ class Expert:
         head = os.environ.get("RC_BOLT_HEAD", "0")
         goal = next((g for g in self.env.task.goals if g.part == name), None)
         size = part.part_id.split("_")[1].split("x")[0]  # "m30"
-        btw_head = os.environ.get("RC_BTW_HEAD", "0") == "1" and bool(getattr(goal, "on", ""))
+        btw_head = os.environ.get("RC_BTW_HEAD", "1") == "1" and bool(getattr(goal, "on", ""))
         if btw_head or head == "1" or (head not in ("", "0") and size in head.split(",") and not getattr(goal, "on", "")):
             # a head grip lowers the bolt until the head is just over its seat (no drop down the hole); per size
             # because it helps the M30 (flat-face seat) but not the M24 (sim_bolt_to_hole, 16 true-pose seeds each)
