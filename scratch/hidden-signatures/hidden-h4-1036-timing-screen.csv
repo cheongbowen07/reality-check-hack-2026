@@ -1,0 +1,176 @@
+task,seed,arm,sha,pair_id,score,steps,q,q_limit,success,goals_met,protective_stop,sim_cam,peak_flange_mps,would_force_stop
+hx_two_bolts_m16_m24,7,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7f678648fd7740bf8e352db4ff527929,90.34,369,0.923830808338189,bolt_m16x50 position,True,"[True, True]",,True,0.44033056490098105,False
+hx_two_bolts_m16_m24,7,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7f678648fd7740bf8e352db4ff527929,91.55,381,1.0,,True,"[True, True]",,True,0.44033056490098105,False
+hx_two_bolts_m16_m24,7,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7f678648fd7740bf8e352db4ff527929,92.09,367,1.0,,True,"[True, True]",,True,0.44033056490098105,False
+hx_two_bolts_m16_m24,7,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7f678648fd7740bf8e352db4ff527929,92.13,366,1.0,,True,"[True, True]",,True,0.44033056490098105,False
+hx_two_bolts_m16_m24,7,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7f678648fd7740bf8e352db4ff527929,80.41,374,0.47721995436160364,bolt_m24x70 position,True,"[True, True]",,True,0.44033056490098105,False
+hx_two_bolts_m16_m24,7,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7f678648fd7740bf8e352db4ff527929,87.41,365,0.7854970152135279,bolt_m24x70 position,True,"[True, True]",,True,0.44033056490098105,False
+hx_two_bolts_m16_m24,7,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7f678648fd7740bf8e352db4ff527929,90.23,372,0.9238733532056466,bolt_m16x50 position,True,"[True, True]",,True,0.44033056490098105,False
+hx_two_bolts_m16_m24,9,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3ebff2ce223c4d1dbfee4de3d5188d32,91.82,374,1.0,,True,"[True, True]",,True,0.44153910419035597,False
+hx_two_bolts_m16_m24,9,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3ebff2ce223c4d1dbfee4de3d5188d32,90.08,384,0.9367419871559293,bolt_m16x50 position,True,"[True, True]",,True,0.44153910419035597,False
+hx_two_bolts_m16_m24,9,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3ebff2ce223c4d1dbfee4de3d5188d32,91.9,372,1.0,,True,"[True, True]",,True,0.44153910419035597,False
+hx_two_bolts_m16_m24,9,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3ebff2ce223c4d1dbfee4de3d5188d32,91.97,370,1.0,,True,"[True, True]",,True,0.44153910419035597,False
+hx_two_bolts_m16_m24,9,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3ebff2ce223c4d1dbfee4de3d5188d32,91.67,378,1.0,,True,"[True, True]",,True,0.44153910419035597,False
+hx_two_bolts_m16_m24,9,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3ebff2ce223c4d1dbfee4de3d5188d32,84.97,370,0.6812736527857698,bolt_m24x70 position,True,"[True, True]",,True,0.44153910419035597,False
+hx_two_bolts_m16_m24,9,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3ebff2ce223c4d1dbfee4de3d5188d32,91.67,378,1.0,,True,"[True, True]",,True,0.44153910419035597,False
+hx_two_bolts_m16_m24,11,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,70dc0eb39cda49e7a57e5945237e504b,91.9,372,1.0,,True,"[True, True]",,True,0.44534058288466666,False
+hx_two_bolts_m16_m24,11,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,70dc0eb39cda49e7a57e5945237e504b,91.48,383,1.0,,True,"[True, True]",,True,0.44534058288466666,False
+hx_two_bolts_m16_m24,11,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,70dc0eb39cda49e7a57e5945237e504b,91.97,370,1.0,,True,"[True, True]",,True,0.44534058288466666,False
+hx_two_bolts_m16_m24,11,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,70dc0eb39cda49e7a57e5945237e504b,92.05,368,1.0,,True,"[True, True]",,True,0.44534058288466666,False
+hx_two_bolts_m16_m24,11,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,70dc0eb39cda49e7a57e5945237e504b,81.9,377,0.5483733556018041,bolt_m24x70 position,True,"[True, True]",,True,0.44534058288466666,False
+hx_two_bolts_m16_m24,11,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,70dc0eb39cda49e7a57e5945237e504b,88.56,368,0.8415562443273261,bolt_m24x70 position,True,"[True, True]",,True,0.44534058288466666,False
+hx_two_bolts_m16_m24,11,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,70dc0eb39cda49e7a57e5945237e504b,91.82,374,1.0,,True,"[True, True]",,True,0.44534058288466666,False
+hx_two_bolts_m16_m24,12,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b4c9c3fbeca64f979aae2ec3f1aea3cd,90.85,400,1.0,,True,"[True, True]",,True,0.43746379387197293,False
+hx_two_bolts_m16_m24,12,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b4c9c3fbeca64f979aae2ec3f1aea3cd,90.39,413,1.0,,True,"[True, True]",,True,0.4447416123953759,False
+hx_two_bolts_m16_m24,12,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b4c9c3fbeca64f979aae2ec3f1aea3cd,90.92,398,1.0,,True,"[True, True]",,True,0.43746379387970286,False
+hx_two_bolts_m16_m24,12,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b4c9c3fbeca64f979aae2ec3f1aea3cd,90.99,396,1.0,,True,"[True, True]",,True,0.4374637939168634,False
+hx_two_bolts_m16_m24,12,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b4c9c3fbeca64f979aae2ec3f1aea3cd,89.65,404,0.949082584650424,bolt_m24x70 position,True,"[True, True]",,True,0.43746379387197293,False
+hx_two_bolts_m16_m24,12,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b4c9c3fbeca64f979aae2ec3f1aea3cd,87.55,396,0.836110988415795,bolt_m24x70 position,True,"[True, True]",,True,0.43746379387197293,False
+hx_two_bolts_m16_m24,12,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b4c9c3fbeca64f979aae2ec3f1aea3cd,90.74,403,1.0,,True,"[True, True]",,True,0.43746379387197293,False
+hx_two_bolts_m16_m24,13,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,740587258ef24307ae70bf2216cc3143,87.78,495,1.0,,True,"[True, True]",,True,0.43488579646914294,False
+hx_two_bolts_m16_m24,13,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,740587258ef24307ae70bf2216cc3143,87.37,509,1.0,,True,"[True, True]",,True,0.4344799996368749,False
+hx_two_bolts_m16_m24,13,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,740587258ef24307ae70bf2216cc3143,87.89,491,1.0,,True,"[True, True]",,True,0.43488577365175946,False
+hx_two_bolts_m16_m24,13,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,740587258ef24307ae70bf2216cc3143,88.01,487,1.0,,True,"[True, True]",,True,0.43488579646914294,False
+hx_two_bolts_m16_m24,13,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,740587258ef24307ae70bf2216cc3143,74.3,499,0.24331507020224824,bolt_m24x70 position,True,"[True, True]",,True,0.43488579646914294,False
+hx_two_bolts_m16_m24,13,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,740587258ef24307ae70bf2216cc3143,82.54,491,0.7010415088228771,bolt_m24x70 position,True,"[True, True]",,True,0.43488579646914294,False
+hx_two_bolts_m16_m24,13,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,740587258ef24307ae70bf2216cc3143,87.72,497,1.0,,True,"[True, True]",,True,0.43488579646914294,False
+hx_two_bolts_m16_m24,16,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,e707b2192b0f4031811dbc9c47b2316e,90.63,406,1.0,,True,"[True, True]",,True,0.44577660520361206,False
+hx_two_bolts_m16_m24,16,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,e707b2192b0f4031811dbc9c47b2316e,90.08,422,1.0,,True,"[True, True]",,True,0.44577660520361206,False
+hx_two_bolts_m16_m24,16,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,e707b2192b0f4031811dbc9c47b2316e,90.71,404,1.0,,True,"[True, True]",,True,0.44577660520361206,False
+hx_two_bolts_m16_m24,16,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,e707b2192b0f4031811dbc9c47b2316e,89.77,402,0.9513032910917254,bolt_m16x50 position,True,"[True, True]",,True,0.44577660520361206,False
+hx_two_bolts_m16_m24,16,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,e707b2192b0f4031811dbc9c47b2316e,77.33,410,0.35750033905186157,bolt_m24x70 position,True,"[True, True]",,True,0.44577660520361206,False
+hx_two_bolts_m16_m24,16,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,e707b2192b0f4031811dbc9c47b2316e,85.03,402,0.7235390456829651,bolt_m24x70 position,True,"[True, True]",,True,0.44577660520361206,False
+hx_two_bolts_m16_m24,16,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,e707b2192b0f4031811dbc9c47b2316e,90.56,408,1.0,,True,"[True, True]",,True,0.44577660520361206,False
+hx_two_bolts_m16_m24,17,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,130941a2691a4500907a1b7060bd2507,87.75,496,1.0,,True,"[True, True]",,True,0.4379598885427127,False
+hx_two_bolts_m16_m24,17,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,130941a2691a4500907a1b7060bd2507,87.26,513,1.0,,True,"[True, True]",,True,0.44763340071981356,False
+hx_two_bolts_m16_m24,17,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,130941a2691a4500907a1b7060bd2507,87.8,494,1.0,,True,"[True, True]",,True,0.4379598885427127,False
+hx_two_bolts_m16_m24,17,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,130941a2691a4500907a1b7060bd2507,87.98,488,1.0,,True,"[True, True]",,True,0.43795989862893653,False
+hx_two_bolts_m16_m24,17,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,130941a2691a4500907a1b7060bd2507,83.78,500,0.781428707731871,bolt_m24x70 position,True,"[True, True]",,True,0.4379598885427127,False
+hx_two_bolts_m16_m24,17,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,130941a2691a4500907a1b7060bd2507,87.0,489,0.9469628137917664,bolt_m24x70 position,True,"[True, True]",,True,0.4379598885427127,False
+hx_two_bolts_m16_m24,17,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,130941a2691a4500907a1b7060bd2507,87.72,497,1.0,,True,"[True, True]",,True,0.4379598885427127,False
+hx_two_bolts_m16_m24,19,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7c05e90f71b44f489d944b9f8bd7e274,91.59,380,1.0,,True,"[True, True]",,True,0.4396682949744311,False
+hx_two_bolts_m16_m24,19,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7c05e90f71b44f489d944b9f8bd7e274,91.14,392,1.0,,True,"[True, True]",,True,0.4396682949744311,False
+hx_two_bolts_m16_m24,19,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7c05e90f71b44f489d944b9f8bd7e274,91.67,378,1.0,,True,"[True, True]",,True,0.4396682949744311,False
+hx_two_bolts_m16_m24,19,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7c05e90f71b44f489d944b9f8bd7e274,89.86,376,0.9132025318867963,bolt_m16x50 position,True,"[True, True]",,True,0.4396682949744311,False
+hx_two_bolts_m16_m24,19,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7c05e90f71b44f489d944b9f8bd7e274,91.44,384,1.0,,True,"[True, True]",,True,0.4396682949744311,False
+hx_two_bolts_m16_m24,19,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7c05e90f71b44f489d944b9f8bd7e274,86.95,376,0.7798155820637229,bolt_m24x70 position,True,"[True, True]",,True,0.4396682949744311,False
+hx_two_bolts_m16_m24,19,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7c05e90f71b44f489d944b9f8bd7e274,91.44,383,0.9983134178096208,bolt_m24x70 position,True,"[True, True]",,True,0.4396682949744311,False
+hx_two_bolts_m16_m24,21,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7475e966de324f659d3b34b57945d945,87.95,489,1.0,,True,"[True, True]",,True,0.44533483245259775,False
+hx_two_bolts_m16_m24,21,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7475e966de324f659d3b34b57945d945,87.37,509,1.0,,True,"[True, True]",,True,0.43461144489788806,False
+hx_two_bolts_m16_m24,21,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7475e966de324f659d3b34b57945d945,87.58,487,0.9758923592398641,bolt_m16x50 position,True,"[True, True]",,True,0.44533483245259775,False
+hx_two_bolts_m16_m24,21,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7475e966de324f659d3b34b57945d945,84.3,481,0.7860336393312848,bolt_m16x50 position,True,"[True, True]",,True,0.44533499295810136,False
+hx_two_bolts_m16_m24,21,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7475e966de324f659d3b34b57945d945,81.5,493,0.6450075448785689,bolt_m24x70 position,True,"[True, True]",,True,0.44533483245259775,False
+hx_two_bolts_m16_m24,21,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7475e966de324f659d3b34b57945d945,87.24,482,0.9496298711283814,bolt_m24x70 position,True,"[True, True]",,True,0.44533483245259775,False
+hx_two_bolts_m16_m24,21,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,7475e966de324f659d3b34b57945d945,87.89,491,1.0,,True,"[True, True]",,True,0.44533483245259775,False
+hx_two_bolts_m16_m24,22,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,0797c446bae64530b019a66c282a0852,91.48,383,1.0,,True,"[True, True]",,True,0.4456185171150102,False
+hx_two_bolts_m16_m24,22,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,0797c446bae64530b019a66c282a0852,91.07,394,1.0,,True,"[True, True]",,True,0.4456185171150102,False
+hx_two_bolts_m16_m24,22,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,0797c446bae64530b019a66c282a0852,90.09,381,0.9322179811015816,bolt_m16x50 position,True,"[True, True]",,True,0.4456185171150102,False
+hx_two_bolts_m16_m24,22,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,0797c446bae64530b019a66c282a0852,91.63,379,1.0,,True,"[True, True]",,True,0.4456185171150102,False
+hx_two_bolts_m16_m24,22,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,0797c446bae64530b019a66c282a0852,79.12,387,0.4277268279803713,bolt_m24x70 position,True,"[True, True]",,True,0.4456185171150102,False
+hx_two_bolts_m16_m24,22,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,0797c446bae64530b019a66c282a0852,87.8,379,0.82308575556288,bolt_m24x70 position,True,"[True, True]",,True,0.4456185171150102,False
+hx_two_bolts_m16_m24,22,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,0797c446bae64530b019a66c282a0852,91.4,385,1.0,,True,"[True, True]",,True,0.4456185171150102,False
+hx_two_bolts_m16_m24,23,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f2e24c4862504502be7981934e3fc057,90.78,381,0.9642088255152236,bolt_m16x50 position,True,"[True, True]",,True,0.44769439305359765,False
+hx_two_bolts_m16_m24,23,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f2e24c4862504502be7981934e3fc057,89.99,394,0.9486421857903586,bolt_m16x50 position,True,"[True, True]",,True,0.44769439305359765,False
+hx_two_bolts_m16_m24,23,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f2e24c4862504502be7981934e3fc057,91.63,379,1.0,,True,"[True, True]",,True,0.44769439305359765,False
+hx_two_bolts_m16_m24,23,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f2e24c4862504502be7981934e3fc057,91.7,377,1.0,,True,"[True, True]",,True,0.44769439305359765,False
+hx_two_bolts_m16_m24,23,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f2e24c4862504502be7981934e3fc057,90.64,385,0.9642598114409741,bolt_m16x50 position,True,"[True, True]",,True,0.44769439305359765,False
+hx_two_bolts_m16_m24,23,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f2e24c4862504502be7981934e3fc057,88.31,377,0.8436987869280046,bolt_m24x70 position,True,"[True, True]",,True,0.44769439305359765,False
+hx_two_bolts_m16_m24,23,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f2e24c4862504502be7981934e3fc057,90.71,383,0.9642343193316555,bolt_m16x50 position,True,"[True, True]",,True,0.44769439305359765,False
+hx_two_bolts_m16_m24,24,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b7494e06611a4c919582c2a7834b7ba5,91.7,377,1.0,,True,"[True, True]",,True,0.4436786531437723,False
+hx_two_bolts_m16_m24,24,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b7494e06611a4c919582c2a7834b7ba5,91.05,389,0.9906031911842709,bolt_m16x50 position,True,"[True, True]",,True,0.44491909323771206,False
+hx_two_bolts_m16_m24,24,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b7494e06611a4c919582c2a7834b7ba5,91.78,375,1.0,,True,"[True, True]",,True,0.4436786531437723,False
+hx_two_bolts_m16_m24,24,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b7494e06611a4c919582c2a7834b7ba5,91.86,373,1.0,,True,"[True, True]",,True,0.4436786531437723,False
+hx_two_bolts_m16_m24,24,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b7494e06611a4c919582c2a7834b7ba5,78.0,381,0.37105575286493003,bolt_m24x70 position,True,"[True, True]",,True,0.4436786531437723,False
+hx_two_bolts_m16_m24,24,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b7494e06611a4c919582c2a7834b7ba5,86.51,373,0.7553437265949087,bolt_m24x70 position,True,"[True, True]",,True,0.4436786531437723,False
+hx_two_bolts_m16_m24,24,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,b7494e06611a4c919582c2a7834b7ba5,91.63,379,1.0,,True,"[True, True]",,True,0.4436786531437723,False
+hx_two_bolts_m16_m24,26,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,8f2bef29361b40029a92842f6854f08e,90.45,396,0.9742068517404318,bolt_m16x50 position,True,"[True, True]",,True,0.4482179879903315,False
+hx_two_bolts_m16_m24,26,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,8f2bef29361b40029a92842f6854f08e,90.53,409,1.0,,True,"[True, True]",,True,0.4404111010461816,False
+hx_two_bolts_m16_m24,26,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,8f2bef29361b40029a92842f6854f08e,91.07,394,1.0,,True,"[True, True]",,True,0.44821798795386386,False
+hx_two_bolts_m16_m24,26,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,8f2bef29361b40029a92842f6854f08e,90.74,392,0.9811135719245866,bolt_m16x50 position,True,"[True, True]",,True,0.44821798798041185,False
+hx_two_bolts_m16_m24,26,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,8f2bef29361b40029a92842f6854f08e,76.47,400,0.31030924364633466,bolt_m24x70 position,True,"[True, True]",,True,0.4482179879903315,False
+hx_two_bolts_m16_m24,26,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,8f2bef29361b40029a92842f6854f08e,88.3,392,0.8657627030758988,bolt_m24x70 position,True,"[True, True]",,True,0.4482179879903315,False
+hx_two_bolts_m16_m24,26,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,8f2bef29361b40029a92842f6854f08e,90.38,398,0.9742315385263665,bolt_m16x50 position,True,"[True, True]",,True,0.4482179879903315,False
+hx_two_bolts_m16_m24,27,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,09ea4c783d894c3c93c71cd799a67844,91.44,384,1.0,,True,"[True, True]",,True,0.4390272158890446,False
+hx_two_bolts_m16_m24,27,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,09ea4c783d894c3c93c71cd799a67844,90.96,397,1.0,,True,"[True, True]",,True,0.4390272158890446,False
+hx_two_bolts_m16_m24,27,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,09ea4c783d894c3c93c71cd799a67844,91.51,382,1.0,,True,"[True, True]",,True,0.4390272158890446,False
+hx_two_bolts_m16_m24,27,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,09ea4c783d894c3c93c71cd799a67844,91.59,380,1.0,,True,"[True, True]",,True,0.4390272158890446,False
+hx_two_bolts_m16_m24,27,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,09ea4c783d894c3c93c71cd799a67844,85.58,388,0.7318950263844324,bolt_m24x70 position,True,"[True, True]",,True,0.4390272158890446,False
+hx_two_bolts_m16_m24,27,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,09ea4c783d894c3c93c71cd799a67844,87.75,380,0.8219429428171148,bolt_m24x70 position,True,"[True, True]",,True,0.4390272158890446,False
+hx_two_bolts_m16_m24,27,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,09ea4c783d894c3c93c71cd799a67844,91.36,386,1.0,,True,"[True, True]",,True,0.4390272158890446,False
+hx_two_bolts_m16_m24,31,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,833ed905cad842cf937f42711ee78337,91.21,390,1.0,,True,"[True, True]",,True,0.44406460157284067,False
+hx_two_bolts_m16_m24,31,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,833ed905cad842cf937f42711ee78337,90.63,406,1.0,,True,"[True, True]",,True,0.44406460157284067,False
+hx_two_bolts_m16_m24,31,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,833ed905cad842cf937f42711ee78337,85.74,388,0.7392051334491051,bolt_m16x50 position,True,"[True, True]",,True,0.44406460157284067,False
+hx_two_bolts_m16_m24,31,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,833ed905cad842cf937f42711ee78337,91.36,386,1.0,,True,"[True, True]",,True,0.44406460157284067,False
+hx_two_bolts_m16_m24,31,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,833ed905cad842cf937f42711ee78337,82.19,395,0.5794709739496511,bolt_m24x70 position,True,"[True, True]",,True,0.44406460157284067,False
+hx_two_bolts_m16_m24,31,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,833ed905cad842cf937f42711ee78337,89.46,386,0.9108835797766283,bolt_m24x70 position,True,"[True, True]",,True,0.44406460157284067,False
+hx_two_bolts_m16_m24,31,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,833ed905cad842cf937f42711ee78337,87.67,379,0.8172211407800294,bolt_m24x70 position,True,"[True, True]",,True,0.44406460157284067,False
+hx_two_bolts_m16_m24,34,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f47d8950d85d4e0c8ac8a67c9a289e5d,91.82,374,1.0,,True,"[True, True]",,True,0.44424664813903697,False
+hx_two_bolts_m16_m24,34,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f47d8950d85d4e0c8ac8a67c9a289e5d,89.41,389,0.9135367486224836,bolt_m16x50 position,True,"[True, True]",,True,0.4425893364376176,False
+hx_two_bolts_m16_m24,34,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f47d8950d85d4e0c8ac8a67c9a289e5d,91.9,372,1.0,,True,"[True, True]",,True,0.4442466479505426,False
+hx_two_bolts_m16_m24,34,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f47d8950d85d4e0c8ac8a67c9a289e5d,91.97,370,1.0,,True,"[True, True]",,True,0.4442466480712804,False
+hx_two_bolts_m16_m24,34,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f47d8950d85d4e0c8ac8a67c9a289e5d,73.81,378,0.17567662375651594,bolt_m24x70 position,True,"[True, True]",,True,0.44424664813903697,False
+hx_two_bolts_m16_m24,34,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f47d8950d85d4e0c8ac8a67c9a289e5d,86.68,370,0.7589098068460075,bolt_m24x70 position,True,"[True, True]",,True,0.44424664813903697,False
+hx_two_bolts_m16_m24,34,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,f47d8950d85d4e0c8ac8a67c9a289e5d,91.45,377,0.9881467352202714,bolt_m24x70 position,True,"[True, True]",,True,0.44424664813903697,False
+hx_two_bolts_m16_m24,39,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,ad5070804bcf4335ab641cb71dc469b0,91.25,389,1.0,,True,"[True, True]",,True,0.4466231138427168,False
+hx_two_bolts_m16_m24,39,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,ad5070804bcf4335ab641cb71dc469b0,90.81,401,1.0,,True,"[True, True]",,True,0.4466231138427168,False
+hx_two_bolts_m16_m24,39,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,ad5070804bcf4335ab641cb71dc469b0,91.29,388,1.0,,True,"[True, True]",,True,0.4466231138427168,False
+hx_two_bolts_m16_m24,39,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,ad5070804bcf4335ab641cb71dc469b0,91.4,385,1.0,,True,"[True, True]",,True,0.4466231138427168,False
+hx_two_bolts_m16_m24,39,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,ad5070804bcf4335ab641cb71dc469b0,76.14,393,0.29102400307704,bolt_m24x70 position,True,"[True, True]",,True,0.4466231138427168,False
+hx_two_bolts_m16_m24,39,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,ad5070804bcf4335ab641cb71dc469b0,87.31,385,0.8088682148018457,bolt_m24x70 position,True,"[True, True]",,True,0.4466231138427168,False
+hx_two_bolts_m16_m24,39,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,ad5070804bcf4335ab641cb71dc469b0,91.14,392,1.0,,True,"[True, True]",,True,0.4466231138427168,False
+hx_two_bolts_m16_m24,40,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1936f7d1be9240b29b6fbfa20e06d990,77.95,466,0.4266178453048933,bolt_m24x70 position,True,"[True, True]",,True,0.4337786541313091,False
+hx_two_bolts_m16_m24,40,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1936f7d1be9240b29b6fbfa20e06d990,77.74,482,0.4261075324968664,bolt_m24x70 position,True,"[True, True]",,True,0.4176760417907954,False
+hx_two_bolts_m16_m24,40,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1936f7d1be9240b29b6fbfa20e06d990,77.98,464,0.4265431214236646,bolt_m24x70 position,True,"[True, True]",,True,0.4337786541313091,False
+hx_two_bolts_m16_m24,40,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1936f7d1be9240b29b6fbfa20e06d990,78.06,458,0.4266404509174194,bolt_m24x70 position,True,"[True, True]",,True,0.4337786541313091,False
+hx_two_bolts_m16_m24,40,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1936f7d1be9240b29b6fbfa20e06d990,87.93,471,0.9697313058244795,bolt_m24x70 position,True,"[True, True]",,True,0.4337786541313091,False
+hx_two_bolts_m16_m24,40,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1936f7d1be9240b29b6fbfa20e06d990,77.44,459,0.39455267549358963,bolt_m24x70 position,True,"[True, True]",,True,0.4337786541313091,False
+hx_two_bolts_m16_m24,40,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1936f7d1be9240b29b6fbfa20e06d990,88.58,468,1.0,,True,"[True, True]",,True,0.4337786541313091,False
+hx_two_bolts_m16_m24,50,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3591d2ab05b94a90aae3cb71257c6047,91.63,379,1.0,,True,"[True, True]",,True,0.4391854104008761,False
+hx_two_bolts_m16_m24,50,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3591d2ab05b94a90aae3cb71257c6047,91.18,391,1.0,,True,"[True, True]",,True,0.44281427955614777,False
+hx_two_bolts_m16_m24,50,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3591d2ab05b94a90aae3cb71257c6047,91.7,377,1.0,,True,"[True, True]",,True,0.43918694349528664,False
+hx_two_bolts_m16_m24,50,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3591d2ab05b94a90aae3cb71257c6047,91.78,375,1.0,,True,"[True, True]",,True,0.43918541040427495,False
+hx_two_bolts_m16_m24,50,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3591d2ab05b94a90aae3cb71257c6047,86.19,383,0.7536816739452379,bolt_m24x70 position,True,"[True, True]",,True,0.4391854104008761,False
+hx_two_bolts_m16_m24,50,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3591d2ab05b94a90aae3cb71257c6047,87.02,375,0.7812254411528026,bolt_m24x70 position,True,"[True, True]",,True,0.4391854104008761,False
+hx_two_bolts_m16_m24,50,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,3591d2ab05b94a90aae3cb71257c6047,91.51,382,1.0,,True,"[True, True]",,True,0.4391854104008761,False
+hx_two_bolts_m16_m24,53,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,a46ab32f8dc64325870c68387be1e052,91.48,383,1.0,,True,"[True, True]",,True,0.4368405204019985,False
+hx_two_bolts_m16_m24,53,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,a46ab32f8dc64325870c68387be1e052,90.26,396,0.9652049823129588,bolt_m16x50 position,True,"[True, True]",,True,0.4368405204019985,False
+hx_two_bolts_m16_m24,53,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,a46ab32f8dc64325870c68387be1e052,91.55,381,1.0,,True,"[True, True]",,True,0.4368405204019985,False
+hx_two_bolts_m16_m24,53,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,a46ab32f8dc64325870c68387be1e052,91.63,379,1.0,,True,"[True, True]",,True,0.4368405204019985,False
+hx_two_bolts_m16_m24,53,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,a46ab32f8dc64325870c68387be1e052,76.02,387,0.28208205179964524,bolt_m24x70 position,True,"[True, True]",,True,0.4368405204019985,False
+hx_two_bolts_m16_m24,53,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,a46ab32f8dc64325870c68387be1e052,84.0,379,0.6472341868019807,bolt_m24x70 position,True,"[True, True]",,True,0.4368405204019985,False
+hx_two_bolts_m16_m24,53,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,a46ab32f8dc64325870c68387be1e052,91.36,386,1.0,,True,"[True, True]",,True,0.4368405204019985,False
+hx_two_bolts_m16_m24,56,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,39f045badf9548acbdc967ba4a4ebfc0,75.49,384,0.2559563602023651,bolt_m24x70 position,True,"[True, True]",,True,0.44292602346681614,False
+hx_two_bolts_m16_m24,56,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,39f045badf9548acbdc967ba4a4ebfc0,88.7,398,0.8939063619347503,bolt_m24x70 position,True,"[True, True]",,True,0.449604516658582,False
+hx_two_bolts_m16_m24,56,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,39f045badf9548acbdc967ba4a4ebfc0,78.06,381,0.37397050893205186,bolt_m24x70 position,True,"[True, True]",,True,0.44292602347662274,False
+hx_two_bolts_m16_m24,56,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,39f045badf9548acbdc967ba4a4ebfc0,83.58,384,0.6332469006391753,bolt_m24x70 position,True,"[True, True]",,True,0.44292602347134874,False
+hx_two_bolts_m16_m24,56,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,39f045badf9548acbdc967ba4a4ebfc0,91.29,388,1.0,,True,"[True, True]",,True,0.44292602346681614,False
+hx_two_bolts_m16_m24,56,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,39f045badf9548acbdc967ba4a4ebfc0,78.32,380,0.3853120797533186,bolt_m24x70 position,True,"[True, True]",,True,0.44292602346681614,False
+hx_two_bolts_m16_m24,56,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,39f045badf9548acbdc967ba4a4ebfc0,91.33,387,1.0,,True,"[True, True]",,True,0.44292602346681614,False
+hx_two_bolts_m16_m24,57,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,82f150f3fc734519bd2b95a0b978dd21,91.03,395,1.0,,True,"[True, True]",,True,0.4449272500839439,False
+hx_two_bolts_m16_m24,57,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,82f150f3fc734519bd2b95a0b978dd21,89.59,408,0.9525465761543789,bolt_m16x50 position,True,"[True, True]",,True,0.4449272500839439,False
+hx_two_bolts_m16_m24,57,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,82f150f3fc734519bd2b95a0b978dd21,91.1,393,1.0,,True,"[True, True]",,True,0.4449272500839439,False
+hx_two_bolts_m16_m24,57,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,82f150f3fc734519bd2b95a0b978dd21,91.18,391,1.0,,True,"[True, True]",,True,0.4449272500839439,False
+hx_two_bolts_m16_m24,57,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,82f150f3fc734519bd2b95a0b978dd21,79.33,399,0.44661236268741245,bolt_m24x70 position,True,"[True, True]",,True,0.4449272500839439,False
+hx_two_bolts_m16_m24,57,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,82f150f3fc734519bd2b95a0b978dd21,91.18,391,1.0,,True,"[True, True]",,True,0.4449272500839439,False
+hx_two_bolts_m16_m24,57,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,82f150f3fc734519bd2b95a0b978dd21,90.99,396,1.0,,True,"[True, True]",,True,0.4449272500839439,False
+hx_two_bolts_m16_m24,60,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1b7e807c02fa45d29876a063479451b5,89.59,394,0.9300720742344419,bolt_m24x70 position,True,"[True, True]",,True,0.4367792183146419,False
+hx_two_bolts_m16_m24,60,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1b7e807c02fa45d29876a063479451b5,85.31,406,0.7417475015218997,bolt_m16x50 position,True,"[True, True]",,True,0.4413477647984916,False
+hx_two_bolts_m16_m24,60,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1b7e807c02fa45d29876a063479451b5,91.14,392,1.0,,True,"[True, True]",,True,0.4367792183146419,False
+hx_two_bolts_m16_m24,60,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1b7e807c02fa45d29876a063479451b5,91.21,390,1.0,,True,"[True, True]",,True,0.4367792183146419,False
+hx_two_bolts_m16_m24,60,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1b7e807c02fa45d29876a063479451b5,90.37,398,0.9738156569407106,bolt_m24x70 position,True,"[True, True]",,True,0.4367792183146419,False
+hx_two_bolts_m16_m24,60,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1b7e807c02fa45d29876a063479451b5,82.38,390,0.5837214031802616,bolt_m24x70 position,True,"[True, True]",,True,0.4367792183146419,False
+hx_two_bolts_m16_m24,60,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,1b7e807c02fa45d29876a063479451b5,90.99,396,1.0,,True,"[True, True]",,True,0.4367792183146419,False
+hx_two_bolts_m16_m24,61,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6b1c4aed1ea04b829d1510ea58cd686b,83.7,489,0.7633089237862617,bolt_m16x50 position,True,"[True, True]",,True,0.44441280267537836,False
+hx_two_bolts_m16_m24,61,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6b1c4aed1ea04b829d1510ea58cd686b,87.54,503,1.0,,True,"[True, True]",,True,0.4416660266773506,False
+hx_two_bolts_m16_m24,61,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6b1c4aed1ea04b829d1510ea58cd686b,88.01,487,1.0,,True,"[True, True]",,True,0.44441280972809866,False
+hx_two_bolts_m16_m24,61,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6b1c4aed1ea04b829d1510ea58cd686b,88.13,483,1.0,,True,"[True, True]",,True,0.44441280267537836,False
+hx_two_bolts_m16_m24,61,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6b1c4aed1ea04b829d1510ea58cd686b,76.99,493,0.39218794908365695,bolt_m24x70 position,True,"[True, True]",,True,0.44441280267537836,False
+hx_two_bolts_m16_m24,61,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6b1c4aed1ea04b829d1510ea58cd686b,83.79,485,0.7632531652646433,bolt_m16x50 position,True,"[True, True]",,True,0.44441280267537836,False
+hx_two_bolts_m16_m24,61,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6b1c4aed1ea04b829d1510ea58cd686b,83.66,491,0.7633372955861355,bolt_m16x50 position,True,"[True, True]",,True,0.44441280267537836,False
+hx_two_bolts_m16_m24,63,base,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6d5adb207a404e41b8ee9454de1e9c13,90.78,402,1.0,,True,"[True, True]",,True,0.43968894047881346,False
+hx_two_bolts_m16_m24,63,steplim_off,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6d5adb207a404e41b8ee9454de1e9c13,90.21,418,1.0,,True,"[True, True]",,True,0.43968894047881346,False
+hx_two_bolts_m16_m24,63,close6,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6d5adb207a404e41b8ee9454de1e9c13,90.85,400,1.0,,True,"[True, True]",,True,0.43968894047881346,False
+hx_two_bolts_m16_m24,63,release2,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6d5adb207a404e41b8ee9454de1e9c13,90.92,398,1.0,,True,"[True, True]",,True,0.43968894047881346,False
+hx_two_bolts_m16_m24,63,head_release1,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6d5adb207a404e41b8ee9454de1e9c13,88.13,406,0.8784667482040509,bolt_m24x70 position,True,"[True, True]",,True,0.43968894047881346,False
+hx_two_bolts_m16_m24,63,head_hold0,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6d5adb207a404e41b8ee9454de1e9c13,90.46,395,0.972757486007697,bolt_m24x70 position,True,"[True, True]",,True,0.43968894047881346,False
+hx_two_bolts_m16_m24,63,head_settle_on,65f1d7a88c2c4cc4f4f713047c60d195dd3b6aab,6d5adb207a404e41b8ee9454de1e9c13,90.74,403,1.0,,True,"[True, True]",,True,0.43968894047881346,False
