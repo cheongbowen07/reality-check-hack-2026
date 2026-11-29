@@ -135,6 +135,7 @@ class RCScriptedPolicy(Policy):
             self.estimator = load_estimator(root / "perception")
         if hasattr(self.estimator, "estimate_part"):
             self.world.reobserve = self._reobserve
+        self.world.reobserve_m24 = self._reobserve_m24
         if hasattr(self.estimator, "refine_part") and os.environ.get("RC_REFINE", "1") == "1":
             self.world.refine_part = self._refine_part
         if hasattr(self.estimator, "refine_fixture") and os.environ.get("RC_REFINE", "1") == "1":
@@ -205,6 +206,8 @@ class RCScriptedPolicy(Policy):
                 part_ids[name] = old_id
         w.set_parts([(p.name, part_ids[p.name], p.position, p.rotation) for p in scene.parts])
         if not only_unmet:
+            w.m24_hp_scene_eligible = len(goals) == 1 and (os.environ.get("RC_M24_HP_WASHER_SKIP", "0") != "1" or not any(
+                pid.startswith("washer_") for pid in part_ids.values()))
             goals = _public_fixture_bolt_first(obs.get("task_id"), goals)
         if only_unmet:
             goals = [g for g in goals if not self._satisfied(g)]
@@ -262,6 +265,29 @@ class RCScriptedPolicy(Policy):
         if est is None:
             return False
         self.world.set_pose(name, est[0], est[1])
+        return True
+
+    def _reobserve_m24(self, name: str) -> bool:
+        """Refresh the original bolt from HOME without parsing a new target or accepting a size fallback."""
+        if self._last_obs is None:
+            return False
+        w = self.world
+        prior = w.part_pose(name)[0][:2]
+        try:
+            scene = self.estimator.estimate(self._images(self._last_obs), self._last_obs["proprio"], self._last_obs)
+        except Exception as exc:
+            print(f"[rc-scripted] M24 re-observe failed: {exc}", flush=True)
+            return False
+        matches = [p for p in scene.parts if p.part_id == "bolt_m24x70"
+                   and np.linalg.norm(p.position[:2] - prior) < 0.10]
+        if len(matches) != 1:
+            return False
+        p = matches[0]
+        shift = np.linalg.norm(p.position[:2] - prior)
+        if any(n != name and other.part.shape == "bolt" and np.linalg.norm(p.position[:2] - w.part_pose(n)[0][:2]) <= shift
+               for n, other in w._parts.items()):
+            return False
+        w.set_pose(name, p.position, p.rotation)
         return True
 
     def _refine_part(self, name: str, max_dist: float = 0.04) -> bool:
@@ -327,6 +353,10 @@ class RCScriptedPolicy(Policy):
                     self.expert.reset()
                     continue
                 why = self.expert.reason if self.expert.failed else "plan finished but the episode goes on"
+                if self.expert.m24_hp_target_locked:
+                    print(f"[rc-scripted] not reassigning the M24 press target: {why}", flush=True)
+                    self._done = True
+                    break
                 # Real cell: the wrist re-look (refine_part) is unavailable, so every topple ends in "lost track of X
                 # after putting it down" and a recovery (home, re-plan from the side views). That is the intended way
                 # to re-find a toppled part there, so it gets its own budget instead of using up MAX_RETRIES

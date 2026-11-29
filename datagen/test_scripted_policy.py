@@ -125,6 +125,91 @@ def test_bolt_first_only_for_independent_public_fixture_goals():
     assert _public_fixture_bolt_first(public, [dependent, bolt]) == [dependent, bolt]
 
 
+def test_m24_safe_fallback_press_gates():
+    from unittest.mock import patch
+    from datagen.expert import TASK_SCOPE, _m24_head_press
+
+    bolt = SimpleNamespace(part_id="bolt_m24x70", shape="bolt")
+    washer = SimpleNamespace(part_id="washer_m20", shape="washer")
+    goal = SimpleNamespace(seat="bore_m24", on="")
+    env = SimpleNamespace(task=SimpleNamespace(goals=[goal]), _parts={"bolt": SimpleNamespace(part=bolt)})
+    with patch.dict("os.environ", RC_M24_HP_SAFE_FALLBACK="1", RC_M24_HPRESS="1",
+                    RC_SPEEDUP_SCOPE="hidden"), patch.dict(TASK_SCOPE, task_id="3"):
+        assert _m24_head_press(bolt, goal, env)
+        with patch.dict(TASK_SCOPE, task_id="bolt_and_nut_to_fixture"):
+            assert not _m24_head_press(bolt, goal, env)
+        env.task.goals.append(SimpleNamespace(seat="tray", on=""))
+        assert not _m24_head_press(bolt, goal, env)
+        env.task.goals.pop()
+        env.m24_hp_scene_eligible = False  # a residual goal from a multi-goal episode
+        assert not _m24_head_press(bolt, goal, env)
+        env.m24_hp_scene_eligible = True
+        goal.on = "washer"
+        assert not _m24_head_press(bolt, goal, env)
+        goal.on = ""
+        env._parts["washer"] = SimpleNamespace(part=washer)
+        assert not _m24_head_press(bolt, goal, env)
+        with patch.dict("os.environ", RC_M24_HP_SAFE_FALLBACK="0"):
+            assert _m24_head_press(bolt, goal, env)
+
+
+def test_m24_reobserve_rejects_decoy_and_ambiguous_matches():
+    from policy.scripted_policy import RCScriptedPolicy
+
+    def part(part_id, x):
+        return SimpleNamespace(part_id=part_id, position=np.array([x, 0.0, 0.0]), rotation=np.eye(3))
+
+    pol = RCScriptedPolicy()
+    pol._last_obs = {"proprio": {}}
+    scene = SimpleNamespace(parts=[])
+    pol.estimator = SimpleNamespace(estimate=lambda *_: scene)
+    bolt, decoy = part("bolt_m24x70", 0.0), part("bolt_m30x100", 0.08)
+    poses = {"bolt": (bolt.position, bolt.rotation), "decoy": (decoy.position, decoy.rotation)}
+    shapes = {n: SimpleNamespace(part=SimpleNamespace(shape="bolt")) for n in poses}
+    changes = []
+    pol.world = SimpleNamespace(_parts=shapes, part_pose=poses.__getitem__, set_pose=lambda *args: changes.append(args))
+    target = part("bolt_m24x70", 0.025)
+    for candidates in ([decoy], [target, part("bolt_m24x70", 0.045)], [part("bolt_m24x70", 0.078)]):
+        scene.parts = candidates
+        assert not pol._reobserve_m24("bolt")
+        assert not changes
+    scene.parts = [target, decoy]
+    assert pol._reobserve_m24("bolt")
+    assert changes[0][0] == "bolt"
+    np.testing.assert_array_equal(changes[0][1], target.position)
+
+
+def test_m24_head_clearance_checks_closing_pad_footprint():
+    from datagen.expert import Expert
+
+    bolt = SimpleNamespace(shape="bolt", diameter=0.024)
+    larger = SimpleNamespace(shape="bolt", diameter=0.030, across_flats=0.046,
+                             tip_x=-0.059, under_head_x=0.041, head_height=0.019)
+    ex = Expert.__new__(Expert)
+    poses = {"other": (np.array([0.010, 0.040, 0.0]), np.eye(3))}
+    ex.env = SimpleNamespace(_parts={"bolt": SimpleNamespace(part=bolt), "other": SimpleNamespace(part=larger)},
+                             part_pose=poses.__getitem__)
+    assert not ex._m24_head_clear("bolt", np.eye(3), np.zeros(3), 0.041)
+    poses["other"][0][1] = 0.050
+    assert ex._m24_head_clear("bolt", np.eye(3), np.zeros(3), 0.041)
+    poses["other"][0][1] = 0.040
+    poses["other"][0][0] = 0.100
+    assert ex._m24_head_clear("bolt", np.eye(3), np.zeros(3), 0.041)
+
+
+def test_m24_press_does_not_reparse_a_failed_target():
+    from policy.scripted_policy import RCScriptedPolicy
+
+    pol = RCScriptedPolicy()
+    pol._episode, pol._phase, pol._done, pol.chunk = "m24", "plan", False, 16
+    pol.world = SimpleNamespace(update=lambda _: None)
+    pol.expert = SimpleNamespace(act=lambda **_: None, reason="lost target", failed=True,
+                                 m24_hp_target_locked=True, grip=1.0)
+    action = pol.act({"episode_id": "m24", "proprio": {}})
+    assert pol._done
+    assert action == {"type": "joint_delta", "values": [0.0] * 6, "gripper": 1.0}
+
+
 def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> dict:
     from datagen.expert import JointDelta
     raw = env.reset(seed, dict(PROFILE))

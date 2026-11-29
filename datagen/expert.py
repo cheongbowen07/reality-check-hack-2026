@@ -158,6 +158,10 @@ def _btw_inhand_shift(env, name: str) -> None:
         env.held = (held[0], held[1], np.asarray(held[2], float) + np.array([0.0, float(v) * 1e-3, 0.0]))
 
 
+def _m24_hp_safe_fallback() -> bool:
+    return os.environ.get("RC_M24_HP_SAFE_FALLBACK", "1") == "1"
+
+
 def _m24_head_press(part, goal, env=None) -> bool:
     """RC_M24_HPRESS (default 1; 0 = off): an M24 bolt going straight into its bore (no washer), as the only goal
     of a hidden task, is carried by its head, let go just above its seat, and pressed home with the closed pads
@@ -168,6 +172,14 @@ def _m24_head_press(part, goal, env=None) -> bool:
     if not (os.environ.get("RC_M24_HPRESS", "1") == "1" and _speedups_here()
             and part.part_id.split("_")[1].split("x")[0] == "m24" and not getattr(goal, "on", "")):
         return False
+    if _m24_hp_safe_fallback() and env is not None:
+        if goal.seat != "bore_m24" or len(env.task.goals) != 1 or not getattr(env, "m24_hp_scene_eligible", True):
+            return False
+        active = getattr(env, "active_clutter", None)
+        names = env._parts if active is None else {p.name for p in env.task.parts} | set(active)
+        if os.environ.get("RC_M24_HP_WASHER_SKIP", "0") == "1" and any(
+                env._parts[name].part.shape == "washer" for name in names):
+            return False
     if env is not None and os.environ.get("RC_M24_HP_NO_BIGGER", "0") == "1":
         for other in getattr(env, "_parts", {}).values():
             pid = getattr(getattr(other, "part", None), "part_id", "")
@@ -254,6 +266,10 @@ def tip_for_gap(gap: float) -> float:
 
 
 class ExpertFail(Exception):
+    pass
+
+
+class GraspFail(ExpertFail):
     pass
 
 
@@ -554,6 +570,7 @@ class Expert:
         self.grip = 1.0
         self.carry = 1.0  # speed factor while holding a part (slower for fragile grasps)
         self._tray_goal = False
+        self.m24_hp_target_locked = False
         self.failed, self.reason, self.done = False, "", False
         if self.vary:
             # Seeded from the episode so a given (task, seed) replays identically.
@@ -1040,7 +1057,7 @@ class Expert:
               depth: float = 0.016, approach: float = 0.07, floor: float = TABLE_CLEAR,
               carry: float = 1.0, lift: float = 0.10, close_gap: float | None = None,
               ramp: int = 0, attempts: int = 1, retry_offset: np.ndarray | None = None,
-              quick: bool | None = None, allow_flip: bool = True) -> Iterator[JointDelta]:
+              quick: bool | None = None, allow_flip: bool = True, refine_pose: bool = True) -> Iterator[JointDelta]:
         gap = min(0.125, width + 0.035)
         if not self._grasp_reachable(R, centre, width, depth, floor, approach):
             # Near the edge of reach a straight-down grasp puts the wrist past the safety box: lean the
@@ -1069,7 +1086,7 @@ class Expert:
             yield from (self._stream_retime(low) if self.grip >= 0.85 else self._stream(low))
         else:
             yield from self._transit(pre, R)
-        refine = getattr(self.env, "refine_part", None)
+        refine = getattr(self.env, "refine_part", None) if refine_pose else None
         opening = getattr(self.env, "grip_opening", None)  # measured opening (policy-side world only)
         # Heavier parts (M24/M30 bolts, M24+ nuts) are not knocked by a quicker descent/close/lift; the 9 g
         # M16, small clutter and the thin washer keep the slow grasp.
@@ -1159,9 +1176,9 @@ class Expert:
         check = getattr(self.env, "grasp_ok", None)
         if check is not None:
             if not check(name, width):
-                raise ExpertFail(f"grasp of {name} missed")
+                raise GraspFail(f"grasp of {name} missed")
         elif self.pose(name)[0][2] - z0 < 0.6 * lift:
-            raise ExpertFail(f"grasp of {name} slipped")
+            raise GraspFail(f"grasp of {name} slipped")
 
     def _low_transit(self, name: str, pre: np.ndarray, R: np.ndarray):
         """Joint path to a just-toppled part's pre-grasp at ~20 cm instead of the 30 cm transit height, or
@@ -1781,7 +1798,7 @@ class Expert:
         centre[2] = head_c[2]
         return R, centre, part.across_flats * 2.0 / math.sqrt(3.0)
 
-    def _bolt_to_hole_by_head(self, name, seat):
+    def _bolt_to_hole_by_head(self, name, seat, *, safe_fallback=False):
         """Grip the head, turn the bolt head-up over its hole, lower it until the pads are just above the
         fixture top (the head a few mm over its seat), let go: it drops in straight and centred."""
         part = self.part(name)
@@ -1797,8 +1814,12 @@ class Expert:
             yield from self._pick(name, R, centre, width, depth=part.lying_radius, allow_flip=False)
             _btw_inhand_shift(self.env, name)
         else:
+            if safe_fallback and not self._m24_head_clear(name, R, centre, width):
+                return False
             if not self._grasp_reachable(R, centre, width, part.lying_radius):
                 return False
+            if safe_fallback:
+                self.m24_hp_target_locked = True
             yield from self._pick(name, R, centre, width, depth=part.lying_radius)
             _bolt_inhand_shift(self.env, name, part, "RC_HEAD_INHAND_MM")
         pp, Rp = self.pose(name)
@@ -1840,6 +1861,28 @@ class Expert:
         """After a failed head grasp: is the bolt already in/over its hole (no second try)?"""
         pp, _ = self.pose(name)
         return float(np.linalg.norm(pp[:2] - np.array(seat.xy))) < 0.03
+
+    def _m24_head_clear(self, name, R, centre, width) -> bool:
+        pad_bounds = np.array([PAD_HALF_X, 0.5 * width + 0.008])
+        diameter = self.part(name).diameter
+        for other in self.env._parts:
+            part = self.part(other)
+            if other == name or part.shape != "bolt" or part.diameter <= diameter:
+                continue
+            p, rot = self.pose(other)
+            axis = R[:, :2].T @ rot[:, 0]
+            origin = R[:, :2].T @ (p - centre)
+            for start, end, radius in (
+                (part.tip_x, part.under_head_x, part.diameter / 2),
+                (part.under_head_x, part.under_head_x + part.head_height, part.across_flats / math.sqrt(3)),
+            ):
+                mid = origin + 0.5 * (start + end) * axis
+                span = 0.5 * (end - start) * abs(axis)
+                bounds = pad_bounds + radius + 0.002
+                across = np.array([-axis[1], axis[0]])
+                if np.all(abs(mid) <= bounds + span) and abs(across @ mid) <= abs(across) @ bounds:
+                    return False
+        return True
 
     def _head_drop_press(self, name, seat, goal, R_part, z0, z, low):
         """M24 by its head into its bore, hidden tasks: let go with the pads already above where the seated head's
@@ -1901,18 +1944,37 @@ class Expert:
         goal = next((g for g in self.env.task.goals if g.part == name), None)
         size = part.part_id.split("_")[1].split("x")[0]  # "m30"
         btw_head = os.environ.get("RC_BTW_HEAD", "1") == "1" and bool(getattr(goal, "on", ""))
+        head_press = goal is not None and len(self.env.task.goals) == 1 and _m24_head_press(part, goal, self.env)
+        safe_fallback = head_press and _m24_hp_safe_fallback()
+        fresh_shank = False
         if btw_head or head == "1" or (head not in ("", "0") and size in head.split(",") and not getattr(goal, "on", "")) \
-                or (goal is not None and len(self.env.task.goals) == 1 and _m24_head_press(part, goal, self.env)):
+                or head_press:
             # a head grip lowers the bolt until the head is just over its seat (no drop down the hole); per size
             # because it helps the M30 (flat-face seat) but not the M24 (sim_bolt_to_hole, 16 true-pose seeds each)
             try:
-                done = yield from self._bolt_to_hole_by_head(name, seat)
-            except ExpertFail:
-                if goal is None or len(self.env.task.goals) != 1 or not _m24_head_press(part, goal, self.env) or self._bolt_near_seat(name, seat):
+                done = yield from self._bolt_to_hole_by_head(name, seat, safe_fallback=safe_fallback)
+            except ExpertFail as exc:
+                if not head_press:
                     raise
-                done = False  # the head grasp slipped: open, and take the bolt by its shank as before
+                if safe_fallback:
+                    if not isinstance(exc, GraspFail):
+                        raise
+                    if getattr(self.env, "held", None) is not None:
+                        self.env.held = None
+                    self._held = None
+                    self.carry = 1.0
+                elif self._bolt_near_seat(name, seat):
+                    raise
+                done = False
                 self.grip = 1.0
                 yield from self._hold(6)
+                if safe_fallback:
+                    # The oracle already reads live poses; the camera must re-find this exact bolt at HOME.
+                    hook = getattr(self.env, "reobserve_m24", lambda _: True)
+                    yield from self._reobserve([name], hook=hook)
+                    if abs(self.pose(name)[1][2, 0]) >= 0.6:
+                        raise ExpertFail(f"{name} no longer lying after head grasp")
+                    fresh_shank = True
             if done:
                 return
         # Experiment knobs (default off; hidden tasks only; bolt sizes RC_BORE_SIZES, default m24): grasp along the
@@ -1929,7 +1991,8 @@ class Expert:
             R, centre, width = self._bolt_lying_grasp(name, tilt=tl, toward_head=toward_head)
             if self._grasp_reachable(R, centre, width):
                 break
-        yield from self._pick(name, R, centre, width)
+        # The normal wrist re-look can match other bolt sizes; keep the identity-checked HOME estimate.
+        yield from self._pick(name, R, centre, width, refine_pose=not fresh_shank)
         _bolt_inhand_shift(self.env, name, part, "RC_SHANK_INHAND_MM", "0,0.68,0")
         pp, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 0], UP)) @ Rp
@@ -2192,10 +2255,11 @@ class Expert:
                 break
         return found
 
-    def _reobserve(self, names):
+    def _reobserve(self, names, *, hook=None):
         """Where did the part land? The simulator knows; a policy-side world looks again: the arm
         goes to its home pose (out of the side cameras' way), then the world re-estimates the part."""
-        hook = getattr(self.env, "reobserve", None)
+        if hook is None:
+            hook = getattr(self.env, "reobserve", None)
         if hook is None:
             return
         home = getattr(self.env, "home_q", None)
