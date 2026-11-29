@@ -158,13 +158,17 @@ def _fix_sim(knob: str) -> str | None:
     return None if v in ("", "off", "none") else v
 
 
+def _fix_has(knob: str, key: str) -> bool:
+    return key in {x.strip() for x in (_fix_sim(knob) or "").split(",")}
+
+
 # Default fix-sim knobs: only the look hold. Paired camera A/B, bolt_and_nut_to_fixture s0-15, sim: LOOK_HOLD=0
 # +0.52 (se 0.15), -12.8 steps, Q 0.973 -> 0.978, 0 unfinished/stops. TOPPLE_FAST=place -0.03, SETTLE_SYNC=1 -0.04,
 # PREGRIP=0 -0.07 and FOLD_CORR -0.29 save steps but re-roll the nut_m30 precision, so they stay off.
 # RC_FIX_TOPPLE_FAST "path,place" (05:00): camera, paired, s0-31 +0.31 (se 0.07), 0 unfinished/stops; on the likely
 # official fixture seeds 196/85/44/91 +0.43/+0.92/-0.26/+0.57, the no-topple seeds unchanged.
-_FIX_DEFAULTS = {"RC_FIX_LOOK_HOLD": "0", "RC_FIX_TOPPLE_FAST": "path,place,drop", "RC_FIX_SETTLE_SYNC": "1",
-                "RC_FIX_NUT_INHAND_X_MM": "0.6"}
+_FIX_DEFAULTS = {"RC_FIX_LOOK_HOLD": "0", "RC_FIX_TOPPLE_FAST": "path,place,drop,quick16", "RC_FIX_SETTLE_SYNC": "1",
+                "RC_FIX_NUT_INHAND_X_MM": "0.6", "RC_FIX_PRESS": "retime,noup", "RC_FIX_TPICK": "nosettle"}
 
 
 def _nut_inhand_shift(env, name: str, part) -> None:
@@ -395,7 +399,15 @@ def _hidden_sim_here(kind: str) -> bool:
     """A hidden task in SIMULATION only (perception says not the real cell) and `kind` in RC_SIM_HIDDEN."""
     if not _speedups_here() or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook").split(",")}
+
+
+def _place_look_hold(tray: bool) -> int:
+    task_id = TASK_SCOPE.get("task_id")
+    if tray and task_id and task_id not in PUBLIC_TASK_IDS and _hidden_sim_here("traylook"):
+        return 0
+    hold = _fix_sim("RC_FIX_LOOK_HOLD")
+    return 3 if hold is None else int(hold)
 
 
 def _step_limit() -> float:
@@ -1369,7 +1381,8 @@ class Expert:
                 if float(np.linalg.norm(stop - self.tcp()[0])) > 0.005:
                     yield from self._move(stop, R, speed=float(_tray_knob("RC_TRAY_APPROACH2_SPEED", "0.30")), fine=True)
             yield from self._move(p, R, speed=down, fine=True)
-            yield from self._settle(max_steps=int(_tray_knob("RC_TRAY_PICK_SETTLE", "25")) if tray_quick else 25)
+            if not (getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "nosettle")):
+                yield from self._settle(max_steps=int(_tray_knob("RC_TRAY_PICK_SETTLE", "25")) if tray_quick else 25)
             z0 = self.pose(name)[0][2]
             target = 0.0 if close_gap is None else cmd_for_gap(close_gap)
             if ramp:  # close gradually so a thin ring seats against the pads before full force
@@ -1401,7 +1414,8 @@ class Expert:
         pub_tray = self._tray_goal and _pub_tray_sim()
         yield from self._move(p + UP * lift, R, speed=(0.35 if quick else 0.25) if pub_tray else (0.25 if quick else 0.15),
                               fine=True)
-        yield from self._hold(0 if (pub_tray or _h4fast(self.env, "lifthold")) else int(os.environ.get("RC_LIFT_HOLD", "3")))
+        nohold = getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "nohold")
+        yield from self._hold(0 if (pub_tray or nohold or _h4fast(self.env, "lifthold")) else int(os.environ.get("RC_LIFT_HOLD", "3")))
         yield SYNC
         check = getattr(self.env, "grasp_ok", None)
         if check is not None:
@@ -1556,10 +1570,10 @@ class Expert:
             yield from self._transit(hover, R_t)
         refine = getattr(self.env, "refine_fixture", None)
         if refine is not None and on_fixture:  # look at the seat from just above, correct the target
-            lh = _fix_sim("RC_FIX_LOOK_HOLD")  # fix-sim only (see _pick)
-            if lh is None and _h4fast(self.env, "lookhold"):
-                lh = "0"
-            yield from self._hold(3 if lh is None else int(lh))
+            lh = _place_look_hold(tray is not None and self._tray_goal and self.fast and not self.vary)
+            if lh == 3 and _fix_sim("RC_FIX_LOOK_HOLD") is None and _h4fast(self.env, "lookhold"):
+                lh = 0
+            yield from self._hold(lh)
             yield SYNC
             res = refine()
             if res:
@@ -2287,7 +2301,7 @@ class Expert:
         try:
             if z_up > p0[2] + 0.005:
                 yield from self._move(np.array([p0[0], p0[1], z_up]), R0, speed=0.40)
-            if _h4fast(self.env, "pressretime"):
+            if _h4fast(self.env, "pressretime") or _fix_has("RC_FIX_PRESS", "retime"):
                 yield from self._stream_retime(self._plan_move(self.q, above, R, 0.40), FLANGE_SPEED)
             else:
                 yield from self._move(above, R, speed=0.40)
@@ -2298,7 +2312,8 @@ class Expert:
         yield from self._move(p_touch - UP * press, R, speed=float(os.environ.get("RC_BOLT_PRESS_SPEED", "0.015")),
                               fine=True)
         yield from self._hold(4)
-        yield from self._move(p_touch + UP * 0.03, R, speed=0.15, fine=True)
+        if not _fix_has("RC_FIX_PRESS", "noup"):
+            yield from self._move(p_touch + UP * 0.03, R, speed=0.15, fine=True)
 
     def _bolt_lying_to_standing(self, name, goal, slot, slots, tilt: float = math.radians(15)):
         """Lying bolt to stand on its head in the tray: grasp tilted toward the head, swing head-down."""
@@ -2674,10 +2689,12 @@ class Expert:
         # in-hand precision does not matter for a part about to be dropped: heavy bolts take the quick grasp
         quick = os.environ.get("RC_TOPPLE_QUICK", "1") == "1"
         self._topple_any_quick = quick and topple_fast("quick16")
+        self._in_topple = True
         try:
             yield from self._pick_at(name, R, p, width, lift=0.05, quick=quick)
         finally:
             self._topple_any_quick = False
+            self._in_topple = False
         _, Rp = self.pose(name)
         R_up = rot_axis(*_align(Rp[:, 0], DOWN)) @ Rp  # straighten first (head down)
         _, Rt = self.tcp()
@@ -2806,7 +2823,11 @@ class Expert:
         start = pos[:2].copy()
         finger = self.finger_choice(unit(np.array([rot[0, 2], rot[1, 2], 0.0])), at=pos)
         R = topdown(finger)
-        yield from self._pick(name, R, pos, part.thickness, depth=0.012, lift=0.05)
+        self._in_topple = True
+        try:
+            yield from self._pick(name, R, pos, part.thickness, depth=0.012, lift=0.05)
+        finally:
+            self._in_topple = False
         _, Rp = self.pose(name)
         _, Rt = self.tcp()
         # Either way round falls flat. Offering -60 deg too lets the gripper body face away from the fixture

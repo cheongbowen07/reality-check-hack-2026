@@ -281,6 +281,27 @@ def test_btw_inhand_z_hidden_m30_head_grip_only():
             assert not hasattr(oracle, "held")
 
 
+def test_tray_look_only_shortens_hidden_sim_tray_hold():
+    from datagen.expert import TASK_SCOPE, _place_look_hold
+
+    with patch.dict(os.environ, {"RC_SPEEDUP_SCOPE": "hidden"}):
+        os.environ.pop("RC_SIM_HIDDEN", None)
+        with patch.dict(TASK_SCOPE, task_id="2", sim_cam=True):
+            assert _place_look_hold(True) == 0
+            assert _place_look_hold(False) == 3
+            with patch.dict(os.environ, RC_SIM_HIDDEN="traycarry,steplim,traystep"):
+                assert _place_look_hold(True) == 3
+            for mode in (False, None):
+                with patch.dict(TASK_SCOPE, sim_cam=mode):
+                    assert _place_look_hold(True) == 3
+        with patch.dict(TASK_SCOPE, task_id="bolt_to_tray", sim_cam=True):
+            with patch.dict(os.environ, RC_SPEEDUP_SCOPE="all"):
+                assert _place_look_hold(True) == 3
+        with patch.dict(TASK_SCOPE, task_id="bolt_and_nut_to_fixture", sim_cam=True):
+            with patch.dict(os.environ, RC_SIM_PUBLIC="fix", RC_FIX_LOOK_HOLD="2"):
+                assert _place_look_hold(False) == 2
+
+
 def test_fixture_nut_shift_respects_sim_gate_and_placement_heading():
     # botanical-mews fingerprint bm-c4e9209c8015 (all rights reserved; see LICENSE)
     from datagen.expert import Expert, TASK_SCOPE
@@ -317,6 +338,32 @@ def test_fixture_nut_shift_respects_sim_gate_and_placement_heading():
             np.testing.assert_allclose(hover.pop(),
                                        np.array([0.6995, 0, 0.105]) -
                                        expected_shift * np.array([math.cos(yaw), math.sin(yaw), 0]))
+
+
+def test_fixture_step_defaults_are_scoped_to_public_sim():
+    from datagen.expert import TASK_SCOPE, _fix_has, topple_fast
+
+    with patch.dict(os.environ, RC_SPEEDUP_SCOPE="hidden", RC_SIM_PUBLIC="fix"):
+        for knob in ("RC_FIX_PRESS", "RC_FIX_TPICK", "RC_FIX_TOPPLE_FAST", "RC_TOPPLE_FAST"):
+            os.environ.pop(knob, None)
+        for task, sim, enabled in (
+            ("bolt_and_nut_to_fixture", True, True),
+            ("bolt_and_nut_to_fixture", False, False),
+            ("bolt_to_tray", True, False),
+            ("sim_two_bolts_to_holes", True, False),
+        ):
+            with patch.dict(TASK_SCOPE, task_id=task, sim_cam=sim):
+                assert _fix_has("RC_FIX_PRESS", "retime") is enabled
+                assert _fix_has("RC_FIX_PRESS", "noup") is enabled
+                assert _fix_has("RC_FIX_TPICK", "nosettle") is enabled
+                assert topple_fast("quick16") is enabled
+                assert not _fix_has("RC_FIX_TPICK", "nohold")
+        with patch.dict(TASK_SCOPE, task_id="bolt_and_nut_to_fixture", sim_cam=True):
+            with patch.dict(os.environ, RC_FIX_TPICK="nosettle, nohold"):
+                assert _fix_has("RC_FIX_TPICK", "nohold")
+            with patch.dict(os.environ, RC_SIM_PUBLIC="tray"):
+                assert not _fix_has("RC_FIX_PRESS", "retime")
+                assert not topple_fast("quick16")
 
 
 def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> dict:
