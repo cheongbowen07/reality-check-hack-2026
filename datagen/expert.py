@@ -158,11 +158,27 @@ def _btw_inhand_shift(env, name: str) -> None:
         env.held = (held[0], held[1], np.asarray(held[2], float) + np.array([0.0, float(v) * 1e-3, 0.0]))
 
 
-def _m24_hp_multi() -> bool:
-    """RC_M24_HP_MULTI (default 1): the M24 head press also when the task has other goals (e.g. M16 + M24 into their
-    holes, the likely H4 family: official H4 78.7-84.7 fits the two-bolt camera proxies, not the single-M24 ones).
-    Oracle M16 + M24 to their holes, s0-7: 80.1 -> 83.7 (8/8), Q-limited -> near the ~85 step ceiling."""
-    return os.environ.get("RC_M24_HP_MULTI", "1") == "1"
+def _m24_hp_multi(env, goal) -> bool:
+    """RC_M24_HP_MULTI (default 1): the M24 head press also in a multi-goal task, but ONLY when the M24 is the LAST
+    goal and every goal is a bolt into a vertical hole (the two-bolt H4 family: official H4 78.7-84.7 fits the
+    camera two-bolt proxies). Camera, measure mode, s0-15: M24 last +1.86 (Q=1 on 12/16); pressing an M24 that goes
+    FIRST broke the later M16 (-10.55, 2/16 unfinished), and bolt + nut fixture scenes failed in forced real, so
+    both are excluded. Oracle M16 then M24 to their holes, s0-7: 80.1 -> 83.7."""
+    if os.environ.get("RC_M24_HP_MULTI", "1") != "1" or env is None or goal is None:
+        return False
+    goals = list(getattr(getattr(env, "task", None), "goals", []) or [])
+    if len(goals) < 2:
+        return False
+    last = goals[-1]
+    if not (last is goal or (last.part == goal.part and last.seat == goal.seat)):
+        return False
+    seats, parts = getattr(env, "seats", {}), getattr(env, "_parts", {})
+    for g in goals:
+        if getattr(g, "on", "") or not g.seat or g.seat not in seats or seats[g.seat].kind != "hole_vertical":
+            return False
+        if g.part not in parts or parts[g.part].part.shape != "bolt":
+            return False
+    return True
 
 
 def _m24_hp_safe_fallback() -> bool:
@@ -191,7 +207,7 @@ def _m24_head_press(part, goal, env=None) -> bool:
             and part.part_id.split("_")[1].split("x")[0] == "m24" and not getattr(goal, "on", "")):
         return False
     if _m24_hp_safe_fallback() and env is not None:
-        if goal.seat != "bore_m24" or (not _m24_hp_multi() and (len(env.task.goals) != 1 or not getattr(env, "m24_hp_scene_eligible", True))):
+        if goal.seat != "bore_m24" or (not _m24_hp_multi(env, goal) and (len(env.task.goals) != 1 or not getattr(env, "m24_hp_scene_eligible", True))):
             return False
         active = getattr(env, "active_clutter", None)
         names = env._parts if active is None else {p.name for p in env.task.parts} | set(active)
@@ -1880,7 +1896,7 @@ class Expert:
             # after entry. Hover with the tip this far above the seat instead. True-pose oracle, BTW proxies
             # s0-15 (var_ + sim_bolt_through_washer), 10 mm: +1.66 pooled (se 0.81), >=40 N contacts 7 -> 1.
             above = max(0.05, (part.under_head_x - part.tip_x) + w_thick + float(hov) * 1e-3)
-        if not on_washer and (_m24_hp_multi() or len(self.env.task.goals) == 1) and _m24_head_press(part, goal, self.env):
+        if not on_washer and (len(self.env.task.goals) == 1 or _m24_hp_multi(self.env, goal)) and _m24_head_press(part, goal, self.env):
             self._hp_above = above
             yield from self._head_drop_press(name, seat, goal, R_part, z0, z, low)
             return True
@@ -1983,7 +1999,7 @@ class Expert:
         goal = next((g for g in self.env.task.goals if g.part == name), None)
         size = part.part_id.split("_")[1].split("x")[0]  # "m30"
         btw_head = os.environ.get("RC_BTW_HEAD", "1") == "1" and bool(getattr(goal, "on", ""))
-        head_press = goal is not None and (_m24_hp_multi() or len(self.env.task.goals) == 1) and _m24_head_press(part, goal, self.env)
+        head_press = goal is not None and (len(self.env.task.goals) == 1 or _m24_hp_multi(self.env, goal)) and _m24_head_press(part, goal, self.env)
         safe_fallback = head_press and _m24_hp_safe_fallback()
         fresh_shank = False
         if btw_head or head == "1" or (head not in ("", "0") and size in head.split(",") and not getattr(goal, "on", "")) \
