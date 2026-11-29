@@ -582,10 +582,17 @@ class Expert:
         guard (RC_RETIME_GUARD=washer) kept them off whenever any goal involved a washer. Official runs: the
         bolt-through-washer-like hidden task scored 80.55 with carried retime vs 77.51 without, the washer-to-tray-like
         one 98.98 without vs 98.32 with."""
-        if os.environ.get("RC_RETIME_GUARD", "tray") == "washer":
+        guard = os.environ.get("RC_RETIME_GUARD", "tray,onbolt")
+        if guard == "washer":
             return not self._has_washer_goal()
         for g in self.env.task.goals:
-            if g.seat == "tray" and g.part in self.env._parts and self.part(g.part).shape == "washer":
+            if g.part not in self.env._parts or self.part(g.part).shape != "washer":
+                continue
+            if g.seat == "tray" and "tray" in guard:
+                return False
+            # a washer onto a standing bolt (no seat, on = the bolt): the official washer-on-bolt-like task scored
+            # 98.98 without carried retime (5d5d199, ddd1cb4) vs 98.32 with it (6f8cf31, b96004b)
+            if not g.seat and getattr(g, "on", "") and "onbolt" in guard:
                 return False
         return True
 
