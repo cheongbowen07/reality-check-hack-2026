@@ -169,7 +169,8 @@ def _fix_has(knob: str, key: str) -> bool:
 # official fixture seeds 196/85/44/91 +0.43/+0.92/-0.26/+0.57, the no-topple seeds unchanged.
 _FIX_DEFAULTS = {"RC_FIX_LOOK_HOLD": "0", "RC_FIX_TOPPLE_FAST": "path,place,drop,quick16", "RC_FIX_SETTLE_SYNC": "1",
                 "RC_FIX_NUT_INHAND_X_MM": "0.6", "RC_FIX_PRESS": "retime,noup", "RC_FIX_TPICK": "nosettle",
-                "RC_FIX_PICKROT": "1.0"}
+                "RC_FIX_PICKROT": "1.0",
+                "RC_FIX_PREGRIP": "0", "RC_FIX_CLOSE": "close8,quick7"}
 
 
 def _nut_inhand_shift(env, name: str, part) -> None:
@@ -1468,10 +1469,11 @@ class Expert:
                 # sim fingers reach the part in ~6). Camera, measure mode, on the 09:22 tree, s0-31: washer onto a
                 # standing M30 +2.0, M30 through washer +1.0, M16 standing to tray +0.65, two bolts to tray +0.35, 0 stops.
                 close_def = "8" if ((_hidden_sim_here("close8") and _close8_scope(self.env))
-                                    or _wob_key("close8")) else "14"
+                                    or _wob_key("close8") or _fix_has("RC_FIX_CLOSE", "close8")) else "14"
                 # hidden tray goals in SIMULATION only ('trayclose' in RC_SIM_HIDDEN, off by default): the quick close takes
                 # 7 steps, not 9 (fresh-eyes oracle, 8 tray tasks x s0-7: -2 steps per lying pick, Q 1, 0 down)
-                quick_def = "7" if (self._tray_goal and _hidden_sim_here("trayclose")) else "9"
+                quick_def = "7" if ((self._tray_goal and _hidden_sim_here("trayclose"))
+                                    or _fix_has("RC_FIX_CLOSE", "quick7")) else "9"
                 steps = int(os.environ.get("RC_CLOSE_QUICK", quick_def)) if quick else int(os.environ.get("RC_CLOSE_STEPS", close_def))
                 if _real_grip():
                     # the real fingers travel ~5 mm per step: 35 mm to the part is ~7 steps
