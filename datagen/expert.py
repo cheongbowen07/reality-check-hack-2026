@@ -69,7 +69,7 @@ _TRAY_FAST_SET = {"RC_TRAY_RETIME": "1", "RC_TRAY_DESCENT": "1", "RC_TRAY_SETTLE
 def _tray_knob(name: str, off: str) -> str:
     if name in os.environ:
         return os.environ[name]
-    if os.environ.get("RC_TRAY_FAST", "0") == "1":
+    if os.environ.get("RC_TRAY_FAST", "1") == "1":
         return _TRAY_FAST_SET.get(name, off)
     return off
 
@@ -81,7 +81,7 @@ def topple_fast(key: str) -> bool:
     repick (low transit to the toppled part when the way is clear), j6 (well away from the fixture, the drop
     pose with the least wrist-3 turn even if the gripper body faces the block), quick16 (quick grasp for any
     bolt being toppled)."""
-    v = os.environ.get("RC_TOPPLE_FAST", "0").strip().lower()
+    v = os.environ.get("RC_TOPPLE_FAST", "1").strip().lower()
     if v in ("", "0", "off", "none"):
         return False
     if v in ("1", "all", "on"):
