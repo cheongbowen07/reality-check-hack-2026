@@ -56,6 +56,17 @@ UP = np.array([0.0, 0.0, 1.0])
 QUICK_GRASP_PARTS = ("bolt_m24x70", "bolt_m30x100", "nut_m24", "nut_m30", "nut_m36")
 TRANSIT_Z = 0.30  # TCP height for moves across the cell (fixture top is 0.115)
 TABLE_CLEAR = 0.003
+# Tray-goal speed-ups (all default off; RC_TRAY_FAST=1 turns on the validated set, each RC_TRAY_* knob overrides).
+# They apply only while a goal whose seat is the tray is being achieved (its pick, carry and release).
+_TRAY_FAST_SET = {"RC_TRAY_RETIME": "1", "RC_TRAY_DESCENT": "1", "RC_TRAY_SETTLE_SYNC": "1"}
+
+
+def _tray_knob(name: str, off: str) -> str:
+    if name in os.environ:
+        return os.environ[name]
+    if os.environ.get("RC_TRAY_FAST", "0") == "1":
+        return _TRAY_FAST_SET.get(name, off)
+    return off
 
 # The real arm's safety configuration (contestants/SAFETY.md; the simulator protective-stops on it):
 # every UR joint origin inside a box in the robot base frame, J1 within HOME +-90 deg, J3 in [-160, -30]
@@ -375,6 +386,7 @@ class Expert:
         # expert then corrects from, so demos are not one fixed path per layout.
         self.vary = vary
         self.ik: IK | None = None
+        self._tray_goal = False  # achieving a goal whose seat is the tray (gates the RC_TRAY_* knobs)
         self.failed = False
         self.reason = ""
         self.done = False
@@ -388,6 +400,7 @@ class Expert:
         self.q = np.array(env.target, float)
         self.grip = 1.0
         self.carry = 1.0  # speed factor while holding a part (slower for fragile grasps)
+        self._tray_goal = False
         self.failed, self.reason, self.done = False, "", False
         if self.vary:
             # Seeded from the episode so a given (task, seed) replays identically.
@@ -400,6 +413,7 @@ class Expert:
         """After a failure: let go, lift, go home, then stop (the caller re-observes and re-plans)."""
         self.failed, self.reason, self.done = False, "", False
         self.carry = 1.0
+        self._tray_goal = False
         self._gen = self._recover()
 
     def _recover(self) -> Iterator[JointDelta]:
@@ -473,8 +487,9 @@ class Expert:
 
     def _settle(self, tol: float = 0.004, max_steps: int = 25) -> Iterator[JointDelta]:
         d = self.env.data
+        every = 1 if self._tray_goal and _tray_knob("RC_TRAY_SETTLE_SYNC", "0") == "1" else 4
         for i in range(max_steps):
-            if i % 4 == 0:
+            if i % every == 0:
                 yield SYNC
             if np.abs(d.qpos[:6] - self.q).max() < tol and np.abs(d.qvel[:6]).max() < 0.05:
                 return
@@ -645,8 +660,9 @@ class Expert:
 
     def _plan_transit(self, pos, R, z, q):
         p0, _ = self.ik.fk(q)
+        speed = float(_tray_knob("RC_TRAY_TRANSIT_SPEED", "0.50")) if self._tray_goal else 0.5
         return self._plan_path([np.array([p0[0], p0[1], max(z, p0[2])]),
-                                np.array([pos[0], pos[1], max(z, pos[2])]), pos], R, q_start=q)
+                                np.array([pos[0], pos[1], max(z, pos[2])]), pos], R, speed=speed, q_start=q)
 
     def _grip_opening(self) -> float:
         opening = getattr(self.env, "gripper", None)
@@ -701,7 +717,7 @@ class Expert:
                     waypoints.append(centre - 0.10 * local_x + side * 0.19 * local_y + z * UP)
                 waypoints.extend((np.array([hover[0], hover[1], z]), hover))
                 try:
-                    qs = self._plan_path(waypoints, heading, speed=0.50)
+                    qs = self._plan_path(waypoints, heading, speed=float(_tray_knob("RC_TRAY_PATH_SPEED", "0.50")))
                     halfway = self._plan_move(qs[-1], pt + UP * 0.02, heading, 0.20, fine=True)
                     descent = halfway + self._plan_move(halfway[-1], pt, heading, 0.06, fine=True)
                     if repair:
@@ -754,6 +770,10 @@ class Expert:
         return None
 
     def _stream_tray_carry(self, qs, flange_speed):
+        if _tray_knob("RC_TRAY_RETIME", "0") == "1":
+            # continuous cap-time resampling (no half-speed ceil() sub-steps), at the transit cap
+            yield from self._stream_retime(qs, min(flange_speed, TRANSIT_FLANGE_SPEED))
+            return
         yield from self._stream(qs, flange_speed)
 
     def _plan_path(self, waypoints, R: np.ndarray, speed: float = 0.5, corner: float = 0.05, *,
@@ -911,11 +931,13 @@ class Expert:
                     centre, R = _rigid_correct(centre, R, p0, R0, p1, R1, self.part(name).shape)
                     p = self.grasp_tcp(centre, R, width, depth, floor=floor)
                     yield from self._move(p - R[:, 2] * approach, R, speed=0.10, fine=True)
-            yield from self._set_grip(cmd_for_gap(gap), steps=2)
+            tray_quick = self._tray_goal and quick
+            yield from self._set_grip(cmd_for_gap(gap), steps=int(_tray_knob("RC_TRAY_PREGRIP", "2")) if tray_quick else 2)
             # The grasp itself stays slow in every mode: small parts (the 9 g M16 bolt) are knocked or
             # dropped by a faster descent, a shorter close or a quicker lift.
-            yield from self._move(p, R, speed=0.20 if quick else 0.12, fine=True)
-            yield from self._settle()
+            down = float(_tray_knob("RC_TRAY_GRASP_SPEED", "0.20")) if tray_quick else (0.20 if quick else 0.12)
+            yield from self._move(p, R, speed=down, fine=True)
+            yield from self._settle(max_steps=int(_tray_knob("RC_TRAY_PICK_SETTLE", "25")) if tray_quick else 25)
             z0 = self.pose(name)[0][2]
             target = 0.0 if close_gap is None else cmd_for_gap(close_gap)
             if ramp:  # close gradually so a thin ring seats against the pads before full force
@@ -935,6 +957,8 @@ class Expert:
             hook(name, width)  # a policy-side world attaches its pose estimate to the gripper
         self._held = (name, np.array(centre[:2], float))
         self.carry = carry
+        if self._tray_goal and _tray_knob("RC_TRAY_LIFT", ""):
+            lift = min(lift, float(_tray_knob("RC_TRAY_LIFT", "")))  # the carry goes on straight up anyway
         yield from self._move(p + UP * lift, R, speed=0.25 if quick else 0.15, fine=True)
         yield from self._hold(int(os.environ.get("RC_LIFT_HOLD", "3")))
         yield SYNC
@@ -1022,6 +1046,8 @@ class Expert:
                     R_part, R_t, p_t = R_alt, Rt_alt, pt_alt
         tray = next((self.env.seats[g.seat] for g in self.env.task.goals if g.part == name and
                      g.seat in self.env.seats and self.env.seats[g.seat].kind == "tray"), None)
+        if tray is not None and self._tray_goal and above > 0.02 and _tray_knob("RC_TRAY_ABOVE", ""):
+            above = max(0.02, min(above, float(_tray_knob("RC_TRAY_ABOVE", ""))))
         route = (self._tray_carry(p_t, R_t, above, p_part, R_part, self.part(name), tray, retreat)
                  if tray is not None and self.fast and not self.vary else None)
         hover = p_t + UP * above
@@ -1049,12 +1075,18 @@ class Expert:
                     R_t = R_part @ R_in.T
                     p_t = p_part - R_t @ o_in
                     yield from self._move(p_t + UP * above, R_t, speed=0.10, fine=True)
-        if self.fast:
+        if self.fast and self._tray_goal and _tray_knob("RC_TRAY_DESCENT", "0") == "1":
+            # no 2 cm up-and-back when the hover is at or under 2 cm (a washer lets go from the hover itself)
+            if float(self.tcp()[0][2] - p_t[2]) > 0.021:
+                yield from self._move(p_t + UP * 0.02, R_t, speed=0.20, fine=True)
+            if float(np.linalg.norm(self.tcp()[0] - p_t)) > 0.001 or rot_angle(R_t, self.tcp()[1]) > 0.01:
+                yield from self._move(p_t, R_t, speed=0.06, fine=True)
+        elif self.fast:
             yield from self._move(p_t + UP * 0.02, R_t, speed=0.20, fine=True)
             yield from self._move(p_t, R_t, speed=0.06, fine=True)
         else:
             yield from self._move(p_t, R_t, speed=0.08, fine=True)
-        if settle:
+        if settle and not (tray is not None and self._tray_goal and _tray_knob("RC_TRAY_PLACE_SETTLE", "1") == "0"):
             yield from self._settle(max_steps=12)
         gap = release_gap if release_gap is not None else 0.125
         yield from self._set_grip(cmd_for_gap(gap), steps=int(self._v(10, int(os.environ.get("RC_RELEASE_STEPS", "6")))))
@@ -1168,6 +1200,14 @@ class Expert:
         return None
 
     def _achieve(self, goal, slot: int, slots: int) -> Iterator[JointDelta]:
+        seat = self.env.seats.get(goal.seat) if goal.seat else None
+        self._tray_goal = seat is not None and seat.kind == "tray"
+        try:
+            yield from self._achieve_goal(goal, slot, slots)
+        finally:
+            self._tray_goal = False
+
+    def _achieve_goal(self, goal, slot: int, slots: int) -> Iterator[JointDelta]:
         name = goal.part
         part = self.part(name)
         seat = self.env.seats.get(goal.seat) if goal.seat else None
