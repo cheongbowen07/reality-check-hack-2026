@@ -1024,7 +1024,8 @@ class Expert:
                 floor = max(floor - 0.001, 0.0005)
                 p = self.grasp_tcp(centre, R, width, depth, floor=floor)
             if refine is not None:  # look again from just above with the wrist camera
-                yield from self._hold(int(_tray_knob("RC_TRAY_LOOK_HOLD", "3")) if self._tray_goal else 3)
+                yield from self._hold(int(_tray_knob("RC_TRAY_LOOK_HOLD", "3"))
+                                      if self._tray_goal and _speedups_here() and self.part(name).shape != "washer" else 3)
                 yield SYNC
                 p0, R0 = self.pose(name)
                 fresh = name in getattr(self, "_fresh_topple", set())
@@ -1041,7 +1042,7 @@ class Expert:
                     centre, R = _rigid_correct(centre, R, p0, R0, p1, R1, self.part(name).shape)
                     p = self.grasp_tcp(centre, R, width, depth, floor=floor)
                     pre_new = p - R[:, 2] * approach
-                    skip = (self._tray_goal and _tray_knob("RC_TRAY_CORR_SKIP", "0") == "1" and
+                    skip = (self._tray_goal and _speedups_here() and _tray_knob("RC_TRAY_CORR_SKIP", "0") == "1" and
                             float(np.linalg.norm(pre_new - self.tcp()[0])) < 0.003)
                     if not skip:  # a sub-3 mm correction is absorbed by the descent itself
                         yield from self._move(pre_new, R, speed=0.10, fine=True)
@@ -1050,7 +1051,7 @@ class Expert:
             # The grasp itself stays slow in every mode: small parts (the 9 g M16 bolt) are knocked or
             # dropped by a faster descent, a shorter close or a quicker lift.
             down = float(_tray_knob("RC_TRAY_GRASP_SPEED", "0.20")) if tray_quick else (0.20 if quick else 0.12)
-            if self._tray_goal and _tray_knob("RC_TRAY_APPROACH2", "0") == "1":
+            if self._tray_goal and _speedups_here() and _tray_knob("RC_TRAY_APPROACH2", "0") == "1":
                 # two-phase descent: quick to 2 cm above the grasp, the usual speed for the last 2 cm
                 stop = p - R[:, 2] * 0.02
                 if float(np.linalg.norm(stop - self.tcp()[0])) > 0.005:
