@@ -341,6 +341,20 @@ def _wob_key(key: str) -> bool:
     return v in ("1", "all") or key in {x.strip() for x in v.split(",")}
 
 
+def _h4_rot_end(env, key: str, knob: str, default: str) -> float | None:
+    """Two-bolt plans in sim (_h4fast `key`): the fraction of a transit's path over which the tool turns (env `knob`,
+    else `default`; "off" = None, the usual 0.7). Used for the empty-handed pick transits ('pickrot', default 1.0:
+    nothing hangs below the pads, so the turn may run to the pre-grasp; the wrist look there uses the measured joints)
+    and the shank-gripped carry ('carryrot', default off). Oracle, sim gate on, rtm_two_m16_m24 s0-47, pickrot:
+    86.06 -> 86.61 (+0.55, se 0.13), worst -0.77 (an M24 drop re-roll), steps 529.2 -> 517.3, mean Q 0.955 -> 0.969,
+    0 fails. Adding 'quicklift' (RC_H4_QUICK_LIFT=1, the M16's lift at the quick-grasp speed) made +0.68 but one
+    seed lost 3.7 on M16 position, so it stays off."""
+    v = os.environ.get(knob, default).strip().lower()
+    if v in ("", "0", "off", "none") or not _h4fast(env, key):
+        return None
+    return min(1.0, max(0.7, float(v)))
+
+
 def _m24_hp_safe_fallback() -> bool:
     return os.environ.get("RC_M24_HP_SAFE_FALLBACK", "1") == "1"
 
@@ -1242,7 +1256,7 @@ class Expert:
             # rotate over the first ~70% of the path, so the part is settled in its final orientation
             # well before the end (the descent onto a seat is then a straight line)
             if rot_window is None:
-                sr = min(1.0, sv / 0.7)
+                sr = min(1.0, sv / float(getattr(self, "_rot_end", None) or 0.7))
             else:  # turn only while the path is between these fractions of its length
                 a_, b_ = rot_window
                 sr = min_jerk(float(np.clip((sv - a_) / max(b_ - a_, 1e-6), 0.0, 1.0)))
@@ -1336,7 +1350,11 @@ class Expert:
         elif low is not None:
             yield from (self._stream_retime(low) if self.grip >= 0.85 else self._stream(low))
         else:
-            yield from self._transit(pre, R)
+            self._rot_end = _h4_rot_end(self.env, "pickrot", "RC_H4_PICK_ROT_END", "1.0")
+            try:
+                yield from self._transit(pre, R)
+            finally:
+                self._rot_end = None
         refine = getattr(self.env, "refine_part", None) if refine_pose else None
         opening = getattr(self.env, "grip_opening", None)  # measured opening (policy-side world only)
         # Heavier parts (M24/M30 bolts, M24+ nuts) are not knocked by a quicker descent/close/lift; the 9 g
@@ -1435,8 +1453,9 @@ class Expert:
         pub_tray = self._tray_goal and _pub_tray_sim()
         if _wob_key("lift"):
             lift = min(lift, float(os.environ.get("RC_WOB_LIFT", "0.05")))
+        quick_lift = quick or (_h4fast(self.env, "quicklift") and os.environ.get("RC_H4_QUICK_LIFT", "0") == "1")
         yield from self._move(p + UP * lift, R, speed=(0.35 if quick else 0.25) if pub_tray else (
-            0.25 if (quick or _wob_key("liftfast")) else 0.15), fine=True)
+            0.25 if (quick_lift or _wob_key("liftfast")) else 0.15), fine=True)
         nohold = getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "nohold")
         yield from self._hold(0 if (pub_tray or nohold or _h4fast(self.env, "lifthold")) else int(os.environ.get("RC_LIFT_HOLD", "3")))
         yield SYNC
@@ -2289,11 +2308,15 @@ class Expert:
         tip_depth = _bk("RC_BORE_TIP_DEPTH", 0.001 if bore_k else 0.010)
         z = seat.top_z - tip_depth - part.tip_x
         self._rel_steps_override = int(_bk("RC_BORE_RELEASE_STEPS", 0)) or None
+        # 'carryrot' default off: oracle rtm_two_m16_m24 s0-15, 0.85 saved ~3 more steps with Q held, but 1.0
+        # cost M16 position on 3/16 (Q 0.72-0.95), so the shank-gripped carry keeps the 0.7 turn.
+        self._rot_end = _h4_rot_end(self.env, "carryrot", "RC_H4_CARRY_ROT_END", "off")
         try:
             yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
                                    face_outward=True, release_gap=_bk("RC_BORE_RELEASE_GAP", None))
         finally:
             self._rel_steps_override = None
+            self._rot_end = None
         if os.environ.get("RC_BOLT_PRESS", "1") == "1":
             yield from self._press_head(name, seat)
 
