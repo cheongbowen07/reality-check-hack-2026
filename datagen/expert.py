@@ -566,6 +566,33 @@ BOX = {"x": (-0.50 + BOX_MARGIN, 0.95 - BOX_MARGIN), "y": (-0.60 + BOX_MARGIN, 0
 FLANGE_SPEED = float(os.environ.get("RC_FLANGE_SPEED", "0.48"))  # m/s we plan for; the stop is at 0.6 (free-motion tracking is within a few %)
 TRANSIT_FLANGE_SPEED = float(os.environ.get("RC_TRANSIT_SPEED", "0.445"))  # m/s cap for retimed transits (matches SafetyLimits 0.45, keeps sim peak < 0.50)
 
+
+def _sim_tcp_plan(env) -> bool:
+    if TASK_SCOPE.get("task_id") in PUBLIC_TASK_IDS or _bolts_plan(env):
+        return True
+    goals = env.task.goals
+    return bool(goals) and all(
+        g.seat == "tray" and not g.on and g.pose == "standing"
+        and g.part in env._parts and env._parts[g.part].part.shape == "bolt"
+        for g in goals
+    )
+
+
+def _sim_tcp_speed() -> float | None:
+    if TASK_SCOPE.get("sim_cam") is not True or TASK_SCOPE.get("sim_tcp_plan") is not True:
+        return None
+    value = os.environ.get("RC_SIM_TCP_SPEED", "0.51")
+    if not value:
+        return None
+    speed = float(value)
+    if not math.isfinite(speed) or speed <= 0.0:
+        raise ValueError("RC_SIM_TCP_SPEED must be a positive finite speed")
+    return speed
+
+
+def _transit_flange_speed() -> float:
+    return _sim_tcp_speed() or TRANSIT_FLANGE_SPEED
+
 # Gripper command -> inner pad gap and how far the pad tips / pad tops sit below the TCP along the
 # approach (measured on the sim's 2F-140; the four-bar pushes the pads out as they close).
 _CMD = np.array([0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0])
@@ -1127,7 +1154,7 @@ class Expert:
                 qs = None
             if qs is not None:
                 if self.grip >= 0.85 or self._retime_carries():
-                    yield from self._stream_retime(qs)
+                    yield from self._stream_retime(qs, _transit_flange_speed())
                 else:
                     yield from self._stream(qs)
                 return
@@ -1297,7 +1324,7 @@ class Expert:
     def _stream_tray_carry(self, qs, flange_speed):
         if _tray_knob("RC_TRAY_RETIME", "0") == "1":
             # continuous cap-time resampling (no half-speed ceil() sub-steps), at the transit cap
-            yield from self._stream_retime(qs, min(flange_speed, TRANSIT_FLANGE_SPEED))
+            yield from self._stream_retime(qs, min(flange_speed, _transit_flange_speed()))
             return
         yield from self._stream(qs, flange_speed)
 
@@ -1353,7 +1380,7 @@ class Expert:
     def _move_path(self, waypoints, R: np.ndarray, speed: float = 0.5, corner: float = 0.05) -> Iterator[JointDelta]:
         qs = self._plan_path(waypoints, R, speed, corner)
         if self.grip >= 0.85 or self._retime_carries():
-            yield from self._stream_retime(qs)
+            yield from self._stream_retime(qs, _transit_flange_speed())
         else:
             yield from self._stream(qs)
 
