@@ -62,7 +62,8 @@ TABLE_CLEAR = 0.003
 # wide (+2.09), no stops, peak flange 0.457 -> 0.446, TCP force peaks unchanged. Not in the set: RC_TRAY_ABOVE=0.02
 # (tcp-force stops on sim_tray_two 6/16, sim_tray_stand_bolt 1/16) and RC_TRAY_LIFT=0.05 (stand-bolt forces 60 -> 113 N).
 _TRAY_FAST_SET = {"RC_TRAY_RETIME": "1", "RC_TRAY_DESCENT": "1", "RC_TRAY_SETTLE_SYNC": "1",
-                  "RC_TRAY_PATH_SPEED": "0.7", "RC_TRAY_TRANSIT_SPEED": "0.7", "RC_TRAY_PLACE_SETTLE": "0"}
+                  "RC_TRAY_PATH_SPEED": "0.7", "RC_TRAY_TRANSIT_SPEED": "0.7", "RC_TRAY_PLACE_SETTLE": "0",
+                  "RC_TRAY_PREGRIP": "0", "RC_TRAY_PICK_SETTLE": "4"}  # last two: heavy (quick-grasp) parts only
 
 
 def _tray_knob(name: str, off: str) -> str:
