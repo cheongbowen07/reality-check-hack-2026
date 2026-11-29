@@ -1474,7 +1474,7 @@ class Expert:
                 else:
                     yield from self._hold(int(_tray_knob("RC_TRAY_LOOK_HOLD", "3"))
                                           if getattr(self, "_tray_pkg", False) and self.part(name).shape != "washer"
-                                          else int(os.environ.get("RC_PUB_TRAY_WASHER_LOOK", "3"))
+                                          else int(os.environ.get("RC_PUB_TRAY_WASHER_LOOK", "0"))
                                           if (self._tray_goal and _pub_tray_sim()) else 3)
                 yield SYNC
                 p0, R0 = self.pose(name)
@@ -1536,7 +1536,7 @@ class Expert:
                 c0 = self.grip
                 for i in range(1, ramp + 1):
                     yield from self._set_grip(c0 + (target - c0) * i / ramp, steps=1)
-                yield from self._set_grip(target, steps=int(os.environ.get("RC_PUB_TRAY_WASHER_HOLD", "8"))
+                yield from self._set_grip(target, steps=int(os.environ.get("RC_PUB_TRAY_WASHER_HOLD", "4"))
                                           if (self._tray_goal and _pub_tray_sim()) else 8)
             else:
                 # hidden tasks in SIMULATION only ('close8' in RC_SIM_HIDDEN): the plain close takes 8 steps, not 14 (the
