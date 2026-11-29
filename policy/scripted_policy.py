@@ -162,6 +162,7 @@ class RCScriptedPolicy(Policy):
         _expert.TASK_SCOPE["task_id"] = str(obs.get("task_id", "") or "")  # speed-ups: hidden tasks only
         _expert.TASK_SCOPE["sim_cam"] = False  # set after perception decides real vs sim (_plan_scene)
         _expert.TASK_SCOPE["real_grip"] = False  # real-cell gripper thresholds (_plan_scene, expert._real_grip)
+        self._emu_gap = None
         w = self.world
         proprio = obs["proprio"]
         w.reset_episode(proprio["joint_pos"], int(obs["step"]), seed=0)
@@ -331,6 +332,24 @@ class RCScriptedPolicy(Policy):
 
     # ------------------------------------------------------------------ act
 
+    def _grip_out(self, c) -> float:
+        """The gripper command sent: on the real cell, the real 2F-140's command for the planned gap."""
+        from datagen import expert as _expert
+        c = float(c)
+        if _expert._real_grip() and os.environ.get("RC_REAL_GRIP_CMD", "1") == "1":
+            c = _expert.real_grip_cmd(c)
+        if os.environ.get("RC_GRIP_EMU_REAL", "") and os.environ.get("RC_GRIP_EMU_CMD", "1") == "1":
+            # TEST ONLY (unset in every build): the sim gripper as the real one, which takes c on its own scale and
+            # moves its fingers ~5 mm per step
+            gap = 0.0 if c <= 0.0 else max(0.0, (c - _expert.REAL_CMD_0) / _expert.REAL_GRIP_K)
+            prev = getattr(self, "_emu_gap", None)
+            if prev is not None:
+                v = float(os.environ.get("RC_GRIP_EMU_SPEED", "0.0051"))
+                gap = prev + float(np.clip(gap - prev, -v, v))
+            self._emu_gap = gap
+            c = 0.0 if gap <= 0.0 else _expert.cmd_for_gap(gap)
+        return c
+
     def act(self, obs: dict[str, Any]) -> dict[str, Any]:
         from datagen.expert import Sync
 
@@ -394,8 +413,8 @@ class RCScriptedPolicy(Policy):
             values = self.safety.safe_step(self.world.target, np.asarray(a.values, float))
             self.world.apply(values)
             actions.append({"type": "joint_delta", "values": [float(v) for v in values],
-                            "gripper": float(a.gripper)})
+                            "gripper": self._grip_out(a.gripper)})
         if not actions:
-            grip = float(getattr(self.expert, "grip", 1.0))
+            grip = self._grip_out(getattr(self.expert, "grip", 1.0))
             actions.append({"type": "joint_delta", "values": [0.0] * 6, "gripper": grip})
         return actions[0] if len(actions) == 1 else {"type": "action_chunk", "actions": actions}
