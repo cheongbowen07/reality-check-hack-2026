@@ -2132,6 +2132,17 @@ class Expert:
         _, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 2] * np.sign(Rp[2, 2]), UP)) @ Rp
         z = top[2] + 0.5 * part.thickness + 0.008
+        # Hidden tasks: carry the washer down the shank and let go RC_WOB_LOW_MM (default 15) above the head's bearing
+        # face instead of at the shank top: a washer that slides the whole shank lands against one side of it
+        # (position Q 0.12-1.0), one let go just above the face lands nearly centred. Only for shanks up to 75 mm
+        # (M16x50, M24x70): with the 100 mm M30 shank the bolt's tip reaches the gripper and knocks the bolt over.
+        # Oracle, washer on a standing M24, s0-11 (6 M24 seeds): 88.8 -> 100.9, every seed >= 92.
+        low = os.environ.get("RC_WOB_LOW_MM", "15").strip().lower()
+        uh = pts.get("under_head") if isinstance(pts, dict) else None
+        if low not in ("", "0", "off", "none") and _speedups_here() and uh is not None:
+            shank = abs(float(top[2]) - float(uh[2]))
+            if shank <= float(os.environ.get("RC_WOB_LOW_MAX_SHANK", "0.075")):
+                z = max(float(uh[2]) + 0.5 * part.thickness + float(low) / 1000.0, float(uh[2]) + 0.5 * part.thickness)
         yield from self._place(name, np.array([top[0], top[1], z]), R_part, above=0.04, on_fixture=False)
 
     # ------------------------------------------------------------------ regrasps
