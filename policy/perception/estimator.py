@@ -531,9 +531,10 @@ class SceneEstimator:
     # On the real cell the wrist camera model (FK + the sim's bracket) is ~5 cm off, so wrist-camera localisation
     # cannot be trusted there. A real-vs-sim image classifier (domain.pt, optional) switches to: fixture at its
     # nominal pose (the real final fixes it there), side cameras solved against it, parts from the side views
-    # only, and no wrist refinement. It switches only when P(real) > REAL_THR in at least 2 cameras; without
-    # domain.pt it never switches. RC_PERCEPTION_REAL=0/1 forces it off/on (testing).
+    # only, and no wrist refinement. RC_REAL_DEFAULT=0 restores legacy two-real-vote detection.
+    # RC_PERCEPTION_REAL=0/1 forces sim/real.
     REAL_THR = 0.99
+    SIM_THR = 0.95
 
     def real_probs(self, images: dict[str, np.ndarray]) -> dict[str, float]:
         import torch
@@ -552,18 +553,23 @@ class SceneEstimator:
         return {n: float(v) for n, v in zip(names, p)}
 
     def _detect_real(self, images: dict[str, np.ndarray], proprio: dict | None = None) -> bool:
-        """P(real) > REAL_THR in at least 2 cameras; the wrist camera only counts with the arm at HOME (that is
-        where the classifier was validated: sim wrist views close to the table can look real)."""
+        """Require two strong SIM votes to leave real mode. The wrist votes only at HOME."""
         import os
 
         force = os.environ.get("RC_PERCEPTION_REAL", "auto")
         if force in ("0", "1"):
             return force == "1"
-        probs = self.real_probs(images)
+        real_default = self.domain is not None and os.environ.get("RC_REAL_DEFAULT", "1") == "1"
+        if real_default:
+            images = {k: image for k, image in images.items()
+                      if k in ("wrist", "left", "right") and np.any(image)}
+        probs = self.real_probs(images) if images or not real_default else {}
         self.last_real_probs = probs
         q = np.asarray((proprio or {}).get("joint_pos", G.HOME_Q), float)[:6]
         if float(np.abs(q - np.array(G.HOME_Q)).max()) > 0.05:
             probs = {k: v for k, v in probs.items() if k != "wrist"}
+        if real_default:
+            return sum(1 for v in probs.values() if 1.0 - v > self.SIM_THR) < 2
         return sum(1 for v in probs.values() if v > self.REAL_THR) >= 2
 
     def _solve_cams_fixed(self, obs: list, pose) -> dict[str, Camera]:
