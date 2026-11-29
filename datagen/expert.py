@@ -61,8 +61,10 @@ TABLE_CLEAR = 0.003
 # Validated set (true-pose oracle, enforce, s0-15): bolt_to_tray 148.6 -> 128.4 steps public (+2.10), 147.7 -> 127.8
 # wide (+2.09), no stops, peak flange 0.457 -> 0.446, TCP force peaks unchanged. Not in the set: RC_TRAY_ABOVE=0.02
 # (tcp-force stops on sim_tray_two 6/16, sim_tray_stand_bolt 1/16) and RC_TRAY_LIFT=0.05 (stand-bolt forces 60 -> 113 N).
-_TRAY_FAST_SET = {"RC_TRAY_RETIME": "1", "RC_TRAY_DESCENT": "1", "RC_TRAY_SETTLE_SYNC": "1",
-                  "RC_TRAY_PATH_SPEED": "0.7", "RC_TRAY_TRANSIT_SPEED": "0.7", "RC_TRAY_PLACE_SETTLE": "0",
+# Lite set (default): the quicker carry (RC_TRAY_RETIME=1, path/transit plan speed 0.7) tipped tray releases over
+# 150 N TCP force (sim_tray_two s8 154.6 N; with M36 nuts 261-283 N), so it is out; set those knobs to re-enable.
+_TRAY_FAST_SET = {"RC_TRAY_DESCENT": "1", "RC_TRAY_SETTLE_SYNC": "1",
+                  "RC_TRAY_PLACE_SETTLE": "0",
                   "RC_TRAY_PREGRIP": "0", "RC_TRAY_PICK_SETTLE": "4"}  # last two: heavy (quick-grasp) parts only
 
 
@@ -95,7 +97,7 @@ def topple_fast(key: str) -> bool:
     repick (low transit to the toppled part when the way is clear), j6 (well away from the fixture, the drop
     pose with the least wrist-3 turn even if the gripper body faces the block), quick16 (quick grasp for any
     bolt being toppled)."""
-    v = os.environ.get("RC_TOPPLE_FAST", "1").strip().lower()
+    v = os.environ.get("RC_TOPPLE_FAST", "0").strip().lower()
     if v in ("", "0", "off", "none") or not _speedups_here():
         return False
     if v in ("1", "all", "on"):
@@ -1300,6 +1302,11 @@ class Expert:
     def _achieve(self, goal, slot: int, slots: int) -> Iterator[JointDelta]:
         seat = self.env.seats.get(goal.seat) if goal.seat else None
         self._tray_goal = seat is not None and seat.kind == "tray"
+        if self._tray_goal and os.environ.get("RC_TRAY_FAST_NUTS", "1") != "1" and \
+                goal.part in self.env._parts and self.part(goal.part).shape == "nut":
+            # a heavy nut still swinging from the quicker carry when the fingers open spikes the TCP contact force
+            # (sim_same_kind_split M36-to-tray, s3 261 N / s19 283 N): nuts keep the old tray timing
+            self._tray_goal = False
         try:
             yield from self._achieve_goal(goal, slot, slots)
         finally:
