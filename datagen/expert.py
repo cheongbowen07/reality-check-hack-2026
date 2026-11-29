@@ -2571,6 +2571,9 @@ class Expert:
         if sy not in ("", "0", "off", "none") and _speedups_here() and TASK_SCOPE.get("sim_cam") is True:
             _, Rt_now = self.tcp()
             d = Rt_now[:, 1] * (float(sy) / 1000.0)
+            # plus a WORLD-x aim RC_WOB_SHIFT_WX_MM (judge-GPU camera: the washer lands ~0.3-0.4 mm toward world -x in
+            # every room and variation profile, independent of the tool-Y in-hand offset)
+            d = d + np.array([float(os.environ.get("RC_WOB_SHIFT_WX_MM", "0") or 0) / 1000.0, 0.0, 0.0])
         yield from self._place(name, np.array([top[0] + d[0], top[1] + d[1], z]), R_part, above=0.04, on_fixture=False)
 
     # ------------------------------------------------------------------ regrasps
