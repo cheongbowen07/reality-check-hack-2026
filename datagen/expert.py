@@ -462,7 +462,7 @@ def _hidden_sim_here(kind: str) -> bool:
     """A hidden task in SIMULATION only (perception says not the real cell) and `kind` in RC_SIM_HIDDEN."""
     if not _speedups_here() or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook,trayclose,traynext").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook,trayclose").split(",")}
 
 
 def _place_look_hold(tray: bool) -> int:
