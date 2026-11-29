@@ -208,6 +208,19 @@ class RCScriptedPolicy(Policy):
             goals = _public_fixture_bolt_first(obs.get("task_id"), goals)
         if only_unmet:
             goals = [g for g in goals if not self._satisfied(g)]
+        tid = str(obs.get("task_id", "") or "")
+        if not only_unmet:
+            self._goal_seats0 = {g.seat for g in goals if g.seat}
+        elif (os.environ.get("RC_REPLAN_SEAT_GUARD", "1") == "1" and tid
+              and tid not in ("bolt_to_tray", "bolt_and_nut_to_fixture") and getattr(self, "_goal_seats0", None)):
+            # hidden tasks: a re-plan never sends a part to a seat the step-0 plan did not fill. When the target
+            # part is lost (slipped, hidden), the instruction can re-resolve onto a decoy ("the smaller bolt" =
+            # the bigger one left in view: camera var_small_of_m24_m30, the recovery seated the M30 decoy).
+            kept = [g for g in goals if not g.seat or g.seat in self._goal_seats0]
+            if len(kept) != len(goals):
+                print(f"[rc-scripted] re-plan: dropped goals for new seats "
+                      f"{[(g.part, g.seat) for g in goals if g not in kept]}", flush=True)
+            goals = kept
         w.task.goals = goals
         self.goals = goals
         print(f"[rc-scripted] episode {obs['episode_id']} step {obs['step']}: {len(scene.parts)} parts, goals "
