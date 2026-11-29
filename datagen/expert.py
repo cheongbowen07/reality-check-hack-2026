@@ -2143,6 +2143,14 @@ class Expert:
             shank = abs(float(top[2]) - float(uh[2]))
             if shank <= float(os.environ.get("RC_WOB_LOW_MAX_SHANK", "0.075")):
                 z = max(float(uh[2]) + 0.5 * part.thickness + float(low) / 1000.0, float(uh[2]) + 0.5 * part.thickness)
+            else:
+                # longer shanks (M30x100): carried down the shank, the washer (~2 mm play) rubs and drags the bolt, so
+                # only thread it on: let go with its centre RC_WOB_THREAD_MM (default 4) below the shank tip, so it
+                # cannot pick up sideways motion before it is on the shank. Oracle, standing M30, s0-31 even:
+                # 98.57 -> 101.38 (+2.81, 13 up / 3 down, worst -0.35, 0 fails); 10 mm +3.39 but worst -7.8.
+                thr = os.environ.get("RC_WOB_THREAD_MM", "4").strip().lower()
+                if thr not in ("", "off", "none"):
+                    z = float(top[2]) - float(thr) / 1000.0
         yield from self._place(name, np.array([top[0], top[1], z]), R_part, above=0.04, on_fixture=False)
 
     # ------------------------------------------------------------------ regrasps
