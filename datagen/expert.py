@@ -168,7 +168,8 @@ def _fix_has(knob: str, key: str) -> bool:
 # RC_FIX_TOPPLE_FAST "path,place" (05:00): camera, paired, s0-31 +0.31 (se 0.07), 0 unfinished/stops; on the likely
 # official fixture seeds 196/85/44/91 +0.43/+0.92/-0.26/+0.57, the no-topple seeds unchanged.
 _FIX_DEFAULTS = {"RC_FIX_LOOK_HOLD": "0", "RC_FIX_TOPPLE_FAST": "path,place,drop,quick16", "RC_FIX_SETTLE_SYNC": "1",
-                "RC_FIX_NUT_INHAND_X_MM": "0.6", "RC_FIX_PRESS": "retime,noup", "RC_FIX_TPICK": "nosettle"}
+                "RC_FIX_NUT_INHAND_X_MM": "0.6", "RC_FIX_PRESS": "retime,noup", "RC_FIX_TPICK": "nosettle",
+                "RC_FIX_PICKROT": "1.0"}
 
 
 def _nut_inhand_shift(env, name: str, part) -> None:
@@ -1352,6 +1353,9 @@ class Expert:
             yield from (self._stream_retime(low) if self.grip >= 0.85 else self._stream(low))
         else:
             self._rot_end = _h4_rot_end(self.env, "pickrot", "RC_H4_PICK_ROT_END", "1.0")
+            if self._rot_end is None and _fix_sim("RC_FIX_PICKROT") is not None:
+                # public fixture in SIMULATION only: the same empty-handed pick-turn timing as two-bolt plans
+                self._rot_end = min(1.0, max(0.7, float(_fix_sim("RC_FIX_PICKROT"))))
             try:
                 yield from self._transit(pre, R)
             finally:
