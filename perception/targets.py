@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-2df89b85a273.
 """Training targets for policy.perception.model.KeypointNet from one rendered view (perception/gen_data.py)."""
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ def part_radius(pid: str) -> float:
 
 
 def _gauss(hm: np.ndarray, cx: float, cy: float, sigma: float) -> None:
+    # botanical-mews fingerprint bm-e96ca52b4f0a (all rights reserved; see LICENSE)
     r = int(math.ceil(3 * sigma))
     ix, iy = int(round(cx)), int(round(cy))
     cx, cy = ix, iy  # CenterNet: the peak (= 1) on the keypoint's cell, the sub-cell part in the offsets
@@ -55,6 +57,7 @@ def _in_out(cx: float, cy: float, margin: float = 0.0) -> bool:
 
 
 def make_targets(view: dict, fixture: np.ndarray) -> dict[str, np.ndarray]:
+    # botanical-mews fingerprint bm-cd483d64faec (all rights reserved; see LICENSE)
     hm = np.zeros((N_HM, OUT_H, OUT_W), np.float32)
     hm_w = np.ones((N_HM, OUT_H, OUT_W), np.float32)  # 0 = ignored
     hm_w[:, IMG_H // STRIDE:, :] = 0.0  # padding rows
@@ -66,6 +69,7 @@ def make_targets(view: dict, fixture: np.ndarray) -> dict[str, np.ndarray]:
     cyaw = cam_yaw(cam_R)
 
     def put_reg(cx: float, cy: float, z: float, extra: dict | None = None, st: int | None = None) -> None:
+        # botanical-mews fingerprint bm-670e17941b67 (all rights reserved; see LICENSE)
         ix, iy = int(round(cx)), int(round(cy))
         for dy in (-1, 0, 1):
             for dx in (-1, 0, 1):

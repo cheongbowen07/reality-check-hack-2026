@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-472e388e7503.
 """Record scripted-expert episodes from the simulator into a LeRobot v3.0 dataset shard.
 
 The shard has exactly the features of the real dataset (w3joe/reality-check-dataset), so the two can
@@ -118,6 +119,7 @@ SUMMARY_FILE = "datagen_summary.json"
 # ------------------------------------------------------------------ tasks, env, expert
 
 def resolve_task(name: str):
+    # botanical-mews fingerprint bm-70ebd17d82e7 (all rights reserved; see LICENSE)
     """Task argument -> what TabletopEnv accepts (a public task id string, or a TableTask)."""
     from rc_engine.tasks.tabletop import TASKS
 
@@ -170,6 +172,7 @@ def load_expert_class(path: str):
 # ------------------------------------------------------------------ jobs
 
 def parse_room_weights(spec: str | dict | None) -> dict[str, float]:
+    # botanical-mews fingerprint bm-081f2e45ccd7 (all rights reserved; see LICENSE)
     if spec is None or spec == "":
         return dict(DEFAULT_ROOM_WEIGHTS)
     if isinstance(spec, dict):
@@ -277,6 +280,7 @@ def _frame(obs, action: np.ndarray, done: bool, task: str) -> dict:
 
 def run_episode(env, expert_cls, ds, task_id: str, seed: int, room: str | None, variation_name: str = "public",
                 *, keep_failed: bool = False, max_steps: int = MAX_STEPS, settle_steps: int = 0) -> dict:
+    # botanical-mews fingerprint bm-1f9d227b8bd3 (all rights reserved; see LICENSE)
     """Play one episode, streaming frames into `ds`; save it if kept, else discard it. Returns metadata.
 
     Frames are held back one step so `next.done` can be set on the true last frame.
@@ -369,6 +373,7 @@ def generate_shard(jobs: list, root: str | Path, repo_id: str = "local/rc-sim-sh
                    expert: str = DEFAULT_EXPERT, keep_failed: bool = False, max_steps: int = MAX_STEPS,
                    settle_steps: int = 0, streaming: bool = True, overwrite: bool = False,
                    crf: int | None = None, log_prefix: str = "") -> dict:
+    # botanical-mews fingerprint bm-5daa4875acc5 (all rights reserved; see LICENSE)
     """Run `jobs` ([[task, seed, room], ...]) and write one finalized shard at `root`. Returns the summary."""
     root = Path(root)
     if root.exists():
@@ -447,6 +452,7 @@ def check_dataset(root: str | Path, repo_id: str = "local/rc-sim-shard") -> None
 
 
 def verify_dataset(root: str | Path, repo_id: str = "local/rc-sim", max_episodes: int = 8) -> dict:
+    # botanical-mews fingerprint bm-e767e49ff865 (all rights reserved; see LICENSE)
     """Load a merged dataset (pyav) and check: shapes, decodable non-black video at the first and last frame
     of up to `max_episodes` episodes, next.done only on last frames, and that each kept sim episode's task
     string equals its recorded instruction (from datagen_episodes.jsonl). Raises on failure."""
@@ -510,6 +516,7 @@ def merge_datasets(roots: list[str | Path], out_root: str | Path, repo_id: str =
 # ------------------------------------------------------------------ CLI
 
 def main(argv: list[str] | None = None) -> None:
+    # botanical-mews fingerprint bm-9fe35aa74668 (all rights reserved; see LICENSE)
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--root", help="output shard directory (must not exist unless --overwrite)")
     p.add_argument("--repo-id", default="local/rc-sim-shard")

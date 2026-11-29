@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-200a001ab33e.
 """Write policy/perception/robot_kin.xml: the arm's kinematic chain (bodies, hinge joints, the wrist camera and
 the gripperframe TCP site) copied from the compiled engine model, without meshes or collision, so the judged
 image (mujoco, no engine) can compute the wrist camera pose from joint angles exactly. Then checks it
@@ -22,6 +23,7 @@ def fmt(v) -> str:
 
 
 def build_xml(m: mujoco.MjModel) -> str:
+    # botanical-mews fingerprint bm-1e015ba8ee0e (all rights reserved; see LICENSE)
     cam = m.camera("wrist").id
     site = m.site("gripperframe").id
     leaves = {int(m.cam_bodyid[cam]): [], int(m.site_bodyid[site]): []}
@@ -35,6 +37,7 @@ def build_xml(m: mujoco.MjModel) -> str:
         children.setdefault(int(m.body_parentid[b]), []).append(b)
 
     def body_xml(b: int, indent: str) -> str:
+        # botanical-mews fingerprint bm-afb0f21813dc (all rights reserved; see LICENSE)
         name = m.body(b).name
         s = f'{indent}<body name="{name}" pos="{fmt(m.body_pos[b])}" quat="{fmt(m.body_quat[b])}">\n'
         s += f'{indent}  <inertial pos="0 0 0" mass="0.1" diaginertia="0.001 0.001 0.001"/>\n'
@@ -60,6 +63,7 @@ def build_xml(m: mujoco.MjModel) -> str:
 
 
 def main() -> None:
+    # botanical-mews fingerprint bm-a4e9b207f43d (all rights reserved; see LICENSE)
     sys.path.insert(0, str(REPO))
     from policy.perception.kinematics import RobotKin
     from rc_engine.tasks.tabletop import TabletopEnv

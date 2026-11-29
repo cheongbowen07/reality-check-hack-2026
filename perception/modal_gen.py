@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-79ebc6476b62.
 """Render perception training data on Modal (T4 + EGL), one subprocess per (task, seed chunk).
 
     ~/.venvs/rc-modal/bin/python -m modal run --detach perception/modal_gen.py --name pv1 \
@@ -37,6 +38,7 @@ def _snapshot(src: Path, name: str) -> str:
 
 
 def _policy_snapshot() -> str:
+    # botanical-mews fingerprint bm-ed423a6ed897 (all rights reserved; see LICENSE)
     """policy/ with only an empty __init__.py and the perception package (no torch imports)."""
     if not modal.is_local():
         return "/root/policy"
@@ -70,6 +72,7 @@ volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
 @app.function(gpu="T4", cpu=8.0, memory=24576, timeout=3 * 60 * 60, volumes={str(DATA): volume},
               retries=modal.Retries(max_retries=1, initial_delay=5.0))
 def gen_group(jobs: list[dict]) -> list[str]:
+    # botanical-mews fingerprint bm-4a6d70179ae3 (all rights reserved; see LICENSE)
     volume.reload()
     todo = [j for j in jobs if not (DATA / j["out"]).exists()]
     procs = []
@@ -105,6 +108,7 @@ def gen_group(jobs: list[dict]) -> list[str]:
 
 @app.function(cpu=1.0, memory=1024, timeout=12 * 60 * 60)
 def orchestrate(groups: list[list[dict]], workers: int) -> int:
+    # botanical-mews fingerprint bm-7fae3b03aa8c (all rights reserved; see LICENSE)
     t0 = time.time()
     n = 0
     for i, res in enumerate(gen_group.with_options(max_containers=workers).map(
@@ -122,6 +126,7 @@ def main(name: str = "pv1", seeds_per_task: int = 500, chunk: int = 250, seed_st
          workers: int = 3, procs: int = 3, n_hover: int = 4, p_seated: float = 0.3, p_wide: float = 0.5,
          tasks: str = "", spawn: bool = True, expert_views: int = 0, profile_dir: str = "",
          home_views: int = 0, seat_jitter: bool = False, scatter: bool = False) -> None:
+    # botanical-mews fingerprint bm-1e0090604504 (all rights reserved; see LICENSE)
     sys.path.insert(0, str(REPO))
     from datagen.tasks import TASK_WEIGHTS
 

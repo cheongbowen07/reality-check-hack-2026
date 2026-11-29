@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-8c4e19a1b2d2.
 """Train policy.perception.model.KeypointNet on perception/gen_data.py shards (run on Modal: perception/modal_train.py).
 
     python -m perception.train --data /vol/data/pv1 --out /vol/runs/kp-v1 --iters 20000
@@ -29,6 +30,7 @@ from policy.perception import model as M  # noqa: E402
 
 
 def load_views(paths: list[str], kinds: set[str] | None = None) -> tuple[np.ndarray, np.ndarray, list[dict]]:
+    # botanical-mews fingerprint bm-ec98432e6895 (all rights reserved; see LICENSE)
     """All views of the shards: one big JPEG byte buffer + offsets (no per-image Python objects to copy
     into the loader workers) and the label dicts."""
     chunks, offsets, labels = [], [0], []
@@ -51,6 +53,7 @@ def load_views(paths: list[str], kinds: set[str] | None = None) -> tuple[np.ndar
 
 
 def photometric(img: Image.Image, rng: random.Random) -> np.ndarray:
+    # botanical-mews fingerprint bm-c8da972686ea (all rights reserved; see LICENSE)
     a = np.asarray(img, np.float32) / 255.0
     if rng.random() < 0.8:
         a = a * rng.uniform(0.75, 1.25) + rng.uniform(-0.06, 0.06)  # gain, bias
@@ -76,6 +79,7 @@ class ViewDataset(torch.utils.data.Dataset):
         return Image.open(io.BytesIO(b)).convert("RGB")
 
     def __getitem__(self, i: int):
+        # botanical-mews fingerprint bm-136c04be863e (all rights reserved; see LICENSE)
         rng = random.Random((i * 1_000_003) ^ int.from_bytes(os.urandom(4), "little"))
         img = self.image(i)
         if self.augment:
@@ -112,6 +116,7 @@ def masked_l1(pred: torch.Tensor, tgt: torch.Tensor, m: torch.Tensor) -> torch.T
 
 
 def losses(hm_logits, reg, hm, hm_w, rt, rm, st) -> dict[str, torch.Tensor]:
+    # botanical-mews fingerprint bm-3ce53adc41d6 (all rights reserved; see LICENSE)
     out = {"hm": focal_loss(hm_logits, hm, hm_w)}
     out["off"] = masked_l1(reg[:, M.R_OFF:M.R_OFF + 2], rt[:, M.R_OFF:M.R_OFF + 2], rm[:, M_OFFZ])
     out["z"] = 5.0 * masked_l1(reg[:, M.R_Z:M.R_Z + 1], rt[:, M.R_Z:M.R_Z + 1], rm[:, M_OFFZ])
@@ -127,6 +132,7 @@ def losses(hm_logits, reg, hm, hm_w, rt, rm, st) -> dict[str, torch.Tensor]:
 
 
 def main(argv=None) -> None:
+    # botanical-mews fingerprint bm-c24edb8e6c06 (all rights reserved; see LICENSE)
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="directory of shard pickles (or a glob)")
     ap.add_argument("--val-data", default="")

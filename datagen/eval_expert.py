@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-0246d03f1e3d.
 """Headless success-rate check of the scripted expert (no rendering, ~1000 steps/s).
 
     PYTHONPATH=pack/reality-check-practice/engine:. ~/.venvs/rc-engine/bin/python -m datagen.eval_expert \
@@ -13,6 +14,7 @@ import numpy as np
 
 
 def parse_seeds(text: str) -> list[int]:
+    # botanical-mews fingerprint bm-5d8da15a8d9d (all rights reserved; see LICENSE)
     out: list[int] = []
     for part in text.split(","):
         if "-" in part:
@@ -24,6 +26,7 @@ def parse_seeds(text: str) -> list[int]:
 
 
 def run(env, expert, seed: int, max_steps: int = 1200, options: dict | None = None) -> dict:
+    # botanical-mews fingerprint bm-368f6465a087 (all rights reserved; see LICENSE)
     env.reset(seed, options or {"profile": "public"})
     expert.reset()
     steps, success, score = 0, False, 0.0
@@ -48,6 +51,7 @@ def run(env, expert, seed: int, max_steps: int = 1200, options: dict | None = No
 
 
 def main() -> None:
+    # botanical-mews fingerprint bm-efe13ba97bb9 (all rights reserved; see LICENSE)
     from rc_engine.tasks.tabletop import TabletopEnv
     from datagen.expert import Expert
 

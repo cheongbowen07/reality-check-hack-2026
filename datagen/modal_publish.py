@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-e1324461768e.
 """Publish a generated sim dataset from the Modal volume rc-sim-data to a public Hugging Face dataset.
 
 Needs a Modal secret named "huggingface" holding a write token (create once):
@@ -52,6 +53,7 @@ WHAT = {
 @app.function(image=image, volumes={"/data": volume}, secrets=[modal.Secret.from_name("huggingface")],
               timeout=8 * 60 * 60, cpu=4.0, memory=8192)
 def publish(name: str, repo_id: str) -> str:
+    # botanical-mews fingerprint bm-c2c9095d2a32 (all rights reserved; see LICENSE)
     from pathlib import Path
 
     from huggingface_hub import HfApi

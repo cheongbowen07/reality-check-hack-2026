@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-8ee5ee8a2471.
 """Render labelled perception training data from the engine (privileged labels, no expert needed).
 
 One process = one task (an env holds ~1.1 GB per variant and never frees it). For every seed:
@@ -177,6 +178,7 @@ SCATTER_X, SCATTER_Y, SCATTER_REACH = (0.42, 0.95), (-0.50, 0.34), 1.0
 
 
 def scatter_parts(env, rng: np.random.Generator) -> None:
+    # botanical-mews fingerprint bm-932ef732505e (all rights reserved; see LICENSE)
     """Every part in play to a random free spot on the table, in its start pose kind (a leaning bolt becomes
     lying or standing), then 40 physics steps to settle. The task pads only cover the -y side of the fixture,
     and the size classifier was unreliable elsewhere (real demos put parts at y > 0)."""
@@ -224,6 +226,7 @@ SEAT_JITTER = False  # --seat-jitter: seated parts off their exact goal pose (as
 
 
 def seat_goal_parts(env, rng: np.random.Generator) -> None:
+    # botanical-mews fingerprint bm-133189000531 (all rights reserved; see LICENSE)
     """Teleport a random subset of goal parts into their goal poses (no physics). With SEAT_JITTER, a washer
     over a hole lands up to 12 mm off the bore centre at any yaw, tray parts anywhere in their slot area, and
     bolts / nuts in their seats within about a millimetre: otherwise every seated washer the net ever saw was
@@ -272,6 +275,7 @@ def get_ik(env):
 
 def gen_scene(env, task_id: str, seed: int, variation_name: str, room: str | None,
               rng: np.random.Generator, n_hover: int, p_seated: float) -> dict:
+    # botanical-mews fingerprint bm-ddc7c5905258 (all rights reserved; see LICENSE)
     options = {"profile": "eval"} if variation_name == "wide" else {"profile": "public", "room": room}
     env.reset(seed, options)
     mujoco.mj_forward(env.model, env.data)
@@ -338,6 +342,7 @@ def _settled_open(env) -> bool:
 
 def gen_expert_scene(env, task_id: str, seed: int, variation_name: str, room: str | None,
                      rng: np.random.Generator, max_views: int, max_steps: int = 1200, n_home: int = 0) -> dict:
+    # botanical-mews fingerprint bm-fc180156c0d3 (all rights reserved; see LICENSE)
     """Step-0 views, then the scripted expert runs the episode and the wrist camera is sampled every
     15-50 steps (pre-grasp hovers, carrying, placing, seated parts: the views a mid-episode refinement sees)."""
     from datagen.expert import Expert
@@ -401,6 +406,7 @@ def pick_variation(seed: int, p_wide: float) -> tuple[str, str | None]:
 def generate(task_id: str, seeds: list[int], out: str, n_hover: int = 4, p_seated: float = 0.3,
              p_wide: float = 0.5, overlay_dir: str | None = None, log_prefix: str = "",
              expert_views: int = 0, profile_dir: str | None = None, home_views_n: int = 0) -> dict:
+    # botanical-mews fingerprint bm-631d8a972160 (all rights reserved; see LICENSE)
     from rc_engine.tasks import variation
 
     if variation.eval_profile() is None:
@@ -442,6 +448,7 @@ def generate(task_id: str, seeds: list[int], out: str, n_hover: int = 4, p_seate
 # ----------------------------------------------------------------------------- debugging
 
 def write_overlays(scene: dict, out_dir: str) -> None:
+    # botanical-mews fingerprint bm-1884b3a249d0 (all rights reserved; see LICENSE)
     from PIL import ImageDraw
 
     from policy.perception.geometry import (PARTS, bolt_head_x, bolt_tip_x, fixture_keypoints_world,

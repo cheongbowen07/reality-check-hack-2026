@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-bc9463f4bfe6.
 """Closed-loop test of policy/scripted_policy.py in the simulator with an ORACLE scene estimator
 (ground-truth poses from the engine), i.e. the planner-in-policy path with perfect perception.
 
@@ -77,6 +78,7 @@ PROFILE = {"profile": "public"}
 
 
 def test_duplicate_bolt_class_in_ordered_holes():
+    # botanical-mews fingerprint bm-5c7ed97374b0 (all rights reserved; see LICENSE)
     from policy.scripted_policy import RCScriptedPolicy
 
     parts = [
@@ -156,6 +158,7 @@ def test_m24_safe_fallback_press_gates():
 
 
 def test_m24_multi_timing_only_for_hidden_sim_final_bolt():
+    # botanical-mews fingerprint bm-84b7325b6bb9 (all rights reserved; see LICENSE)
     from unittest.mock import patch
     from datagen.expert import TASK_SCOPE, _m24_hp_multi_fast
 
@@ -247,6 +250,7 @@ def test_m24_press_does_not_reparse_a_failed_target():
 
 
 def test_btw_inhand_z_hidden_m30_head_grip_only():
+    # botanical-mews fingerprint bm-b9ae9ce86461 (all rights reserved; see LICENSE)
     from datagen.expert import TASK_SCOPE, _btw_inhand_z_shift
 
     bolt = SimpleNamespace(part_id="bolt_m30x100")
@@ -278,6 +282,7 @@ def test_btw_inhand_z_hidden_m30_head_grip_only():
 
 
 def test_fixture_nut_shift_respects_sim_gate_and_placement_heading():
+    # botanical-mews fingerprint bm-c4e9209c8015 (all rights reserved; see LICENSE)
     from datagen.expert import Expert, TASK_SCOPE
 
     part = SimpleNamespace(part_id="nut_m30", across_flats=0.046, thickness=0.024)
@@ -315,6 +320,7 @@ def test_fixture_nut_shift_respects_sim_gate_and_placement_heading():
 
 
 def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> dict:
+    # botanical-mews fingerprint bm-68828c1a0adf (all rights reserved; see LICENSE)
     from datagen.expert import JointDelta
     raw = env.reset(seed, dict(PROFILE))
     step, success, score = 0, False, 0.0
@@ -346,6 +352,7 @@ def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> 
 
 
 def main() -> None:
+    # botanical-mews fingerprint bm-5236ca9ba2f6 (all rights reserved; see LICENSE)
     from rc_engine.tasks.tabletop import TabletopEnv
     from datagen.eval_expert import parse_seeds
     from policy.scripted_policy import RCScriptedPolicy

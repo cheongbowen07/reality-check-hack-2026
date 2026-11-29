@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-1cb99a24de9f.
 """Check policy/planner/instructions.parse against the engine's own goals for every task and seed.
 
     PYTHONPATH=pack/reality-check-practice/engine:. ~/.venvs/rc-engine/bin/python -m datagen.test_parser [--seeds 0-23]
@@ -14,6 +15,7 @@ import sys
 
 
 def scene_parts(env):
+    # botanical-mews fingerprint bm-9d1ec3e4539d (all rights reserved; see LICENSE)
     from policy.planner.instructions import ScenePart
     parts = []
     names = [tp.name for tp in env.task.parts] + list(env.active_clutter)
@@ -26,6 +28,7 @@ def scene_parts(env):
 
 
 def one(task_id: str, seeds: list[int]) -> dict:
+    # botanical-mews fingerprint bm-71f632eb5783 (all rights reserved; see LICENSE)
     from rc_engine.tasks.tabletop import TabletopEnv
     from datagen.tasks import task_catalog
     from policy.planner.instructions import parse
@@ -46,6 +49,7 @@ def one(task_id: str, seeds: list[int]) -> dict:
 
 
 def main() -> None:
+    # botanical-mews fingerprint bm-567c6fc3cdad (all rights reserved; see LICENSE)
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", default="0-23")
     ap.add_argument("--one", default="")

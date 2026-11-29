@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-e4c70787c114.
 """Is the washer estimate pulled toward the bore centre when the washer lies on the fixture top off-centre?
 (Training only ever showed seated washers exactly centred.) Renders washers over bore_m30 at known offsets,
 arm at HOME, and reports the estimate's error and its component toward the bore centre.
@@ -14,6 +15,7 @@ import numpy as np
 
 
 def main() -> None:
+    # botanical-mews fingerprint bm-5cac5dd3a0ac (all rights reserved; see LICENSE)
     from datagen.tasks import task_catalog
     from perception.test_closed_loop import jpeg_roundtrip
     from policy.perception import load_estimator

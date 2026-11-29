@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-09a8bcfaadfe.
 """Perception + scripted planner policy.
 
 manifest.json entry point: "policy.scripted_policy:RCScriptedPolicy"
@@ -88,6 +89,7 @@ def _apply_task_size_prior(parts, task_id: str) -> None:
 
 
 def _bolt_size_conflict(parts, goals) -> tuple[str, str] | None:
+    # botanical-mews fingerprint bm-8c27fc1b8290 (all rights reserved; see LICENSE)
     bolt_ids = {"bolt_m16x50", "bolt_m24x70", "bolt_m30x100"}
     bolts = {p.name: p for p in parts if p.part_id.startswith("bolt_")}
     if len(bolts) != len(goals) or len(goals) != len(bolt_ids):
@@ -125,6 +127,7 @@ class RCScriptedPolicy(Policy):
     estimator: Any = None  # tests may inject one before load()
 
     def load(self) -> None:
+        # botanical-mews fingerprint bm-7b4468b05187 (all rights reserved; see LICENSE)
         from datagen.expert import Expert
         from policy.planner.world import PolicyWorld
 
@@ -176,6 +179,7 @@ class RCScriptedPolicy(Policy):
         self._done = False
 
     def _plan_scene(self, obs: dict, only_unmet: bool = False) -> None:
+        # botanical-mews fingerprint bm-d5c725d65a86 (all rights reserved; see LICENSE)
         """Estimate the scene from obs's images, parse the instruction into goals over it."""
         from policy.planner.instructions import ScenePart, parse
 
@@ -239,6 +243,7 @@ class RCScriptedPolicy(Policy):
               f"{[(g.part, g.seat, g.on) for g in goals]}", flush=True)
 
     def _satisfied(self, g) -> bool:
+        # botanical-mews fingerprint bm-8fdafe46a4ea (all rights reserved; see LICENSE)
         """Does the estimated scene already show this goal met? (Used when re-planning.)"""
         w = self.world
         try:
@@ -277,6 +282,7 @@ class RCScriptedPolicy(Policy):
         return True
 
     def _reobserve_m24(self, name: str) -> bool:
+        # botanical-mews fingerprint bm-c2dc8c466cc8 (all rights reserved; see LICENSE)
         """Refresh the original bolt from HOME without parsing a new target or accepting a size fallback."""
         if self._last_obs is None:
             return False
@@ -354,6 +360,7 @@ class RCScriptedPolicy(Policy):
         return c
 
     def act(self, obs: dict[str, Any]) -> dict[str, Any]:
+        # botanical-mews fingerprint bm-a3ee0498e43c (all rights reserved; see LICENSE)
         from datagen.expert import Sync
 
         if obs["episode_id"] != self._episode:

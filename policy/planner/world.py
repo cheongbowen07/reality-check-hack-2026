@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-243c4276e8f7.
 """A stand-in for the simulator env that lets datagen.expert.Expert plan inside the judged policy.
 
 The expert reads a handful of env attributes (model, tip, target, data.qpos/qvel/site pose, part
@@ -119,6 +120,7 @@ class Seat:
 
 
 def seats_for(spec: dict, pose: FixturePose) -> dict[str, Seat]:
+    # botanical-mews fingerprint bm-628ad3fb92b5 (all rights reserved; see LICENSE)
     """The fixture's seats in world metres for a fixture standing at `pose` (same as the engine's)."""
     top = spec["block"]["top_z"] * MM
 
@@ -152,6 +154,7 @@ class _Data:
 
 class PolicyWorld:
     def __init__(self, assets: str | Path) -> None:
+        # botanical-mews fingerprint bm-5eadd53dbad6 (all rights reserved; see LICENSE)
         assets = Path(assets)
         self.model = mujoco.MjModel.from_binary_path(str(assets / "robot.mjb"))
         cell = json.loads((assets / "cell.json").read_text())
@@ -196,6 +199,7 @@ class PolicyWorld:
     # ------------------------------------------------------------------ robot state
 
     def update(self, proprio: dict) -> None:
+        # botanical-mews fingerprint bm-d9c763189e34 (all rights reserved; see LICENSE)
         q = np.asarray(proprio["joint_pos"], float)
         self.data.qpos[:6] = q
         self.data.qvel[:6] = np.asarray(proprio.get("joint_vel", np.zeros(6)), float)
@@ -247,6 +251,7 @@ class PolicyWorld:
         return float(np.clip(seat.radius + seat.chamfer - corner, 0.0, seat.chamfer))
 
     def seated_pose(self, goal, slot: int = 0, slots: int = 1, data=None) -> tuple[np.ndarray, np.ndarray]:
+        # botanical-mews fingerprint bm-e9ac652c0722 (all rights reserved; see LICENSE)
         part = self._parts[goal.part].part
         if not goal.seat:
             under = self.bolt_points(goal.on)["under_head"]

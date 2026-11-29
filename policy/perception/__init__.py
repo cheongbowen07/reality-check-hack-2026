@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-50f3c561c9af.
 """Scene estimation (fixture + parts) from the policy cameras. See estimator.py.
 
     from policy.perception import load_estimator

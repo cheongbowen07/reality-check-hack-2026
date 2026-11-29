@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-243ea748f09b.
 """The real arm's safety limits (pack contestants/SAFETY.md), for any policy's joint deltas.
 
 Since the 28 Nov 14:52 pack, the simulator ends a repetition as a **protective stop** (unsuccessful,
@@ -42,6 +43,7 @@ STOP_SPEED = 0.6
 class SafetyLimits:
     def __init__(self, xml: str | Path = KIN_XML, max_speed: float | None = None,
                  box_margin: float = 0.02, joint_margin_deg: float = 2.0) -> None:
+        # botanical-mews fingerprint bm-296417cf3fa0 (all rights reserved; see LICENSE)
         self.m = mujoco.MjModel.from_xml_path(str(xml))
         self.d = mujoco.MjData(self.m)
         self.max_speed = float(max_speed if max_speed is not None
@@ -77,6 +79,7 @@ class SafetyLimits:
         return float(np.linalg.norm(self._jacp[:, :6] @ np.asarray(dq, dtype=np.float64)[:6])) / DT
 
     def check(self, q) -> str | None:
+        # botanical-mews fingerprint bm-e2c0be0208e7 (all rights reserved; see LICENSE)
         """Name of the first limit q violates (no margin), else None. For tests and logging."""
         if not J1_RANGE[0] <= q[0] <= J1_RANGE[1]:
             return "joint:J1"
@@ -89,6 +92,7 @@ class SafetyLimits:
         return None
 
     def safe_step(self, q, dq) -> np.ndarray:
+        # botanical-mews fingerprint bm-7fe6a854eba3 (all rights reserved; see LICENSE)
         """A version of dq (6 joint deltas) that keeps the arm inside the limits when added to q."""
         q = np.asarray(q, dtype=np.float64)[:6]
         dq = np.clip(np.asarray(dq, dtype=np.float64)[:6], -STEP_CLAMP, STEP_CLAMP)

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-b6d2c61e1ad0.
 """Closed-loop evaluation of a policy in the simulator on Modal, to choose between models and checkpoints.
 
 Each GPU container loads the policy once (the repo's policy/ + rc_sdk/, RC_WEIGHTS_DIR set, load()),
@@ -125,6 +126,7 @@ runs = modal.Volume.from_name("rc-smolvla-runs", create_if_missing=True)
 # ------------------------------------------------------------------ container side
 
 def _resolve_weights(spec: str) -> Path:
+    # botanical-mews fingerprint bm-3135d30f079e (all rights reserved; see LICENSE)
     """Materialise --weights as a local /weights-style folder and return it."""
     out = Path("/tmp/weights")
     if spec == "example":
@@ -191,6 +193,7 @@ class _Video:
 
 def _play(env, policy, task: str, seed: int, options: dict, max_steps: int, enforce_budget: bool,
           video: _Video | None) -> dict:
+    # botanical-mews fingerprint bm-6f26e5f1332a (all rights reserved; see LICENSE)
     from rc_engine.schema import JointDelta, ProtocolViolation, encode_obs, parse_action
 
     t_start = time.time()
@@ -266,6 +269,7 @@ def _play(env, policy, task: str, seed: int, options: dict, max_steps: int, enfo
 
 @app.function(gpu="T4", cpu=4.0, memory=32768, timeout=6 * 60 * 60, volumes={str(RUNS): runs})
 def eval_chunk(cfg: dict, jobs: list[dict]) -> list[dict]:
+    # botanical-mews fingerprint bm-2752feb1f043 (all rights reserved; see LICENSE)
     """Load the policy once, play `jobs` ([{task, seed, video}]) and return one record per episode."""
     import importlib
 
@@ -320,6 +324,7 @@ def eval_chunk(cfg: dict, jobs: list[dict]) -> list[dict]:
 # ------------------------------------------------------------------ summary (local side)
 
 def summarize(records: list[dict], public_tasks: set[str]) -> dict:
+    # botanical-mews fingerprint bm-72c21c96bc2b (all rights reserved; see LICENSE)
     tasks: dict[str, dict] = {}
     for task in dict.fromkeys(r["task"] for r in records):
         rs = [r for r in records if r["task"] == task]
@@ -348,6 +353,7 @@ def summarize(records: list[dict], public_tasks: set[str]) -> dict:
 
 
 def print_table(summary: dict) -> None:
+    # botanical-mews fingerprint bm-b5bfb05c86e5 (all rights reserved; see LICENSE)
     head = f"{'task':<34} {'n':>3} {'success':>8} {'score':>7} {'steps':>7} {'policy_s':>9} {'clamped':>8} {'errors':>6}"
     print(head)
     print("-" * len(head))
@@ -378,6 +384,7 @@ def main(
     video: bool = True,
     enforce_budget: bool = False,
 ) -> None:
+    # botanical-mews fingerprint bm-cd8c897faba8 (all rights reserved; see LICENSE)
     if profile not in ("public", "wide"):
         raise SystemExit("--profile must be public or wide")
     name = name or f"{weights.replace(':', '-').replace('/', '-').replace('@', '-')}-{time.strftime('%m%d-%H%M')}"

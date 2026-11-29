@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-2e878d589815.
 """Our pi0.5 policy for Reality Check (fine-tuned with training/train_vla.py --rc_model=pi05).
 
 manifest.json entry point: "policy.pi05_policy:RCPi05Policy"
@@ -23,6 +24,7 @@ from policy.smolvla_policy import CHUNK, HOME_Q, RCSmolVLAPolicy, weights_dir
 
 class RCPi05Policy(RCSmolVLAPolicy):
     def load(self) -> None:
+        # botanical-mews fingerprint bm-7059eb2c1c81 (all rights reserved; see LICENSE)
         from lerobot.configs.policies import PreTrainedConfig
         from lerobot.policies.factory import make_pre_post_processors
         from lerobot.policies.pi05.modeling_pi05 import PI05Policy

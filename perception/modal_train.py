@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-bd0d036d42ad.
 """Train the perception keypoint net on Modal (one GPU), data and checkpoints on volume rc-perception.
 
     ~/.venvs/rc-modal/bin/python -m modal run --detach perception/modal_train.py --run kp-v1 --data data/pv1 \
@@ -50,6 +51,7 @@ volume = modal.Volume.from_name("rc-perception", create_if_missing=True)
 
 
 def _train(args: list[str], run: str) -> None:
+    # botanical-mews fingerprint bm-486bbfaf1cd4 (all rights reserved; see LICENSE)
     volume.reload()
     out = DATA / "runs" / run
     out.mkdir(parents=True, exist_ok=True)
@@ -91,6 +93,7 @@ def train_l40s(args: list[str], run: str) -> None:
 def main(run: str = "kp-v1", data: str = "data/pv1", val_data: str = "data/pv1-eval", iters: int = 20000,
          batch: int = 32, lr: float = 1e-3, backbone: str = "resnet34", width: int = 128, workers: int = 14,
          gpu: str = "H100", init: str = "", max_shards: int = 0, extra: str = "", wait: bool = False) -> None:
+    # botanical-mews fingerprint bm-4515fabd9bba (all rights reserved; see LICENSE)
     args = ["--data", ",".join(str(DATA / d) for d in data.split(",")), "--iters", str(iters), "--batch", str(batch), "--lr", str(lr),
             "--backbone", backbone, "--width", str(width), "--workers", str(workers)]
     if val_data:

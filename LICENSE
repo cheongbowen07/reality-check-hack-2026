@@ -1,0 +1,12 @@
+Copyright (c) 2026 team botanical mews (AI Engine Reality Check, London, 28-29 November 2026).
+All rights reserved.
+
+This repository is public only because the contest requires submitted code to be public. No licence is
+granted. You may read it; you may not copy, modify, redistribute or submit any part of it, in whole or in
+part, as or inside another team's entry.
+
+Files that come unchanged from the organisers' starter kit (rc_sdk/ and policy/example.py, policy/__init__.py)
+remain under the organisers' terms. Third-party files keep their own licences.
+
+The source files carry unique fingerprints. Reuse of this code in another entry can be traced to this
+repository and the file and function it came from.

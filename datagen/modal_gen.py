@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-59258b0003de.
 """Generate simulated demonstrations on Modal: many GPU containers, one LeRobot shard per process,
 then one merged dataset. Commands are in datagen/generate.py's docstring; the short version:
 
@@ -88,6 +89,7 @@ def _shard_done(name: str, shard_id: str) -> bool:
 
 
 def _diagnostics() -> str:
+    # botanical-mews fingerprint bm-a29d5d268807 (all rights reserved; see LICENSE)
     lines = [f"MUJOCO_GL={os.environ.get('MUJOCO_GL')} NVIDIA_DRIVER_CAPABILITIES={os.environ.get('NVIDIA_DRIVER_CAPABILITIES')}"]
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"],
@@ -105,6 +107,7 @@ def _diagnostics() -> str:
 @app.function(cpu=4.0, memory=8192, timeout=4 * 60 * 60, volumes={str(DATA): volume},
               retries=modal.Retries(max_retries=1, initial_delay=5.0))
 def gen_group(group: dict) -> list[dict]:
+    # botanical-mews fingerprint bm-96c4cd18777b (all rights reserved; see LICENSE)
     """Run each shard of `group` in its own process (own EGL context) and copy finished shards to the volume."""
     name = group["name"]
     print(_diagnostics(), flush=True)
@@ -158,6 +161,7 @@ def gen_group(group: dict) -> list[dict]:
 
 @app.function(cpu=4.0, memory=16384, timeout=8 * 60 * 60, volumes={str(DATA): volume})
 def aggregate(name: str, out_name: str = "", with_real: bool = False) -> dict:
+    # botanical-mews fingerprint bm-0fd7d3765ce0 (all rights reserved; see LICENSE)
     """Merge every finished shard of runs/<name> (optionally after the real dataset) into datasets/<out_name>."""
     sys.path.insert(0, "/root")
     from datagen.generate import EPISODES_FILE, merge_datasets, verify_dataset
@@ -216,6 +220,7 @@ def aggregate(name: str, out_name: str = "", with_real: bool = False) -> dict:
 
 @app.function(cpu=1.0, memory=2048, timeout=24 * 60 * 60, volumes={str(DATA): volume})
 def orchestrate(cfg: dict) -> dict:
+    # botanical-mews fingerprint bm-cb134ef11bdc (all rights reserved; see LICENSE)
     """Fan the shard groups out over `workers` GPU containers, then aggregate. Runs remotely so a
     detached run survives the local terminal closing."""
     name = cfg["name"]
@@ -277,6 +282,7 @@ def main(
     aggregate_only: bool = False,
     out_name: str = "",
 ) -> None:
+    # botanical-mews fingerprint bm-2d1969a5133c (all rights reserved; see LICENSE)
     if aggregate_only:
         print(json.dumps(aggregate.remote(name, out_name, with_real), indent=2))
         return

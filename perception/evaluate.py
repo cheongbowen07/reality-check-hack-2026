@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-37cd3e9ac2e8.
 """Accuracy of policy.perception.estimator on held-out rendered scenes (perception/gen_data.py shards).
 
     python -m perception.evaluate --weights WEIGHTS_DIR --data DIR_OR_GLOB [--limit N] [--out summary.json]
@@ -50,6 +51,7 @@ def gt_info(p: dict) -> dict:
 
 
 def eval_home(est: SceneEstimator, sc: dict, rec: dict) -> None:
+    # botanical-mews fingerprint bm-a89d4a8f1364 (all rights reserved; see LICENSE)
     """Mid-episode HOME looks (3 cameras, parts placed / dropped): the same metrics as step 0, prefixed hm_."""
     groups: dict = defaultdict(dict)
     for v in sc["views"]:
@@ -64,6 +66,7 @@ def eval_home(est: SceneEstimator, sc: dict, rec: dict) -> None:
 
 
 def eval_step0(est: SceneEstimator, sc: dict, rec: dict, views: dict | None = None) -> None:
+    # botanical-mews fingerprint bm-9704ca78bfb5 (all rights reserved; see LICENSE)
     views = views or {v["cam"]: v for v in sc["views"] if v["kind"] == "step0"}
     imgs = {n: rgb(v) for n, v in views.items()}
     t0 = time.perf_counter()
@@ -138,6 +141,7 @@ def eval_step0(est: SceneEstimator, sc: dict, rec: dict, views: dict | None = No
 
 
 def eval_hover(est: SceneEstimator, sc: dict, rec: dict, rng: np.random.Generator) -> None:
+    # botanical-mews fingerprint bm-b0024d36aba5 (all rights reserved; see LICENSE)
     for v in sc["views"]:
         if v["kind"].startswith("hover"):
             P = "rf_"
@@ -184,6 +188,7 @@ def eval_hover(est: SceneEstimator, sc: dict, rec: dict, rng: np.random.Generato
 
 
 def summarize(rec: dict) -> dict:
+    # botanical-mews fingerprint bm-41d886b0c6ed (all rights reserved; see LICENSE)
     out = {}
     for k, v in sorted(rec.items()):
         if not v or isinstance(v[0], str):
@@ -199,6 +204,7 @@ def summarize(rec: dict) -> dict:
 
 
 def run(est: SceneEstimator, paths: list[str], limit: int = 0, hover: bool = True) -> dict:
+    # botanical-mews fingerprint bm-7367f21ad85c (all rights reserved; see LICENSE)
     """Raw per-metric lists, grouped ("all", "room=...", "var=...", "task=...")."""
     groups: dict[str, dict] = defaultdict(lambda: defaultdict(list))
     rng = np.random.default_rng(0)
@@ -239,6 +245,7 @@ def report(groups: dict) -> dict:
 
 
 def main(argv=None) -> None:
+    # botanical-mews fingerprint bm-c8b9cc975ab7 (all rights reserved; see LICENSE)
     ap = argparse.ArgumentParser()
     ap.add_argument("--weights", required=True)
     ap.add_argument("--data", required=True)

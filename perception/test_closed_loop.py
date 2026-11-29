@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-f10aba0bf62c.
 """End-to-end: policy/scripted_policy.py with the REAL scene estimator in the simulator. Images are rendered
 lazily (only when the policy reads them: step 0, refinement, re-observation) and JPEG q90 round-tripped as
 the judge sends them. Compare with datagen/test_scripted_policy.py (oracle).
@@ -70,6 +71,7 @@ class Recorder:
         self.last_push = None
 
     def estimate(self, images, proprio, obs=None):
+        # botanical-mews fingerprint bm-6126170982f9 (all rights reserved; see LICENSE)
         self.calls["estimate"] += 1
         scene = self.est.estimate(dict(images.items()), proprio, obs)
         env = self.env
@@ -101,6 +103,7 @@ class Recorder:
         return self.est.estimate_part(dict(images.items()), proprio, part_id, prior, **kw)
 
     def refine_part(self, images, proprio, part_id, prior_position, prior_rotation=None, **kw):
+        # botanical-mews fingerprint bm-15a62fee9449 (all rights reserved; see LICENSE)
         self.calls["refine_part"] += 1
         imgs = dict(images.items())
         r = self.est.refine_part(imgs, proprio, part_id, prior_position, prior_rotation, **kw)
@@ -135,6 +138,7 @@ class Recorder:
         return r
 
     def refine_fixture(self, images, proprio, prior_fixture, **kw):
+        # botanical-mews fingerprint bm-d989956cee75 (all rights reserved; see LICENSE)
         self.calls["refine_fixture"] += 1
         r = self.est.refine_fixture(dict(images.items()), proprio, prior_fixture, **kw)
         if r is None:
@@ -149,6 +153,7 @@ class Recorder:
 
 
 def diagnose(env, pol, rec: Recorder, res: dict) -> str:
+    # botanical-mews fingerprint bm-6a9544aadb6b (all rights reserved; see LICENSE)
     if res["success"]:
         return ""
     stop = getattr(env, "protective_stop", None)
@@ -197,6 +202,7 @@ def diagnose(env, pol, rec: Recorder, res: dict) -> str:
 
 
 def run_episode(env, policy, task_id: str, seed: int, options: dict, max_steps: int = 1200) -> dict:
+    # botanical-mews fingerprint bm-1e61c159ad16 (all rights reserved; see LICENSE)
     from datagen.expert import JointDelta
 
     raw = env.reset(seed, options)
@@ -239,6 +245,7 @@ def run_episode(env, policy, task_id: str, seed: int, options: dict, max_steps: 
 
 
 def main() -> None:
+    # botanical-mews fingerprint bm-f408df49fa54 (all rights reserved; see LICENSE)
     from datagen.eval_expert import parse_seeds
     from policy.perception import load_estimator
     from policy.scripted_policy import RCScriptedPolicy

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-8c387799828e.
 """Training checkpoint -> the /weights layout the runtime loads: <out>/perception/{model.pt, config.json}.
 
     python -m perception.export ckpt.pt OUT_DIR [--fp16]
@@ -12,6 +13,7 @@ import torch
 
 
 def export(ckpt: str, out: str, fp16: bool = False) -> Path:
+    # botanical-mews fingerprint bm-f579687eba3b (all rights reserved; see LICENSE)
     d = torch.load(ckpt, map_location="cpu", weights_only=False)
     sd = d["model"]
     if fp16:

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-7741f7fc9014.
 """Static geometry shared by the perception training code and the runtime estimator.
 
 Engine WORLD frame: table top z = 0, robot base_link at (0, 0, BASE_Z). The policy's proprio
@@ -65,6 +66,7 @@ N_STATES = 4
 
 
 def part_state(part_id: str, rot: np.ndarray) -> int:
+    # botanical-mews fingerprint bm-94aabb5df78a (all rights reserved; see LICENSE)
     kind = PARTS[part_id]["kind"]
     if kind == "bolt":
         az = float(rot[2, 0])  # head direction, z component
@@ -134,6 +136,7 @@ SEATS_LOCAL: dict[str, dict] = {
 
 
 def fixture_to_world(pose, local: np.ndarray) -> np.ndarray:
+    # botanical-mews fingerprint bm-eacecaf3ae29 (all rights reserved; see LICENSE)
     """Fixture-local points (N, 2 or 3) -> world, for pose (x, y, yaw)."""
     x, y, yaw = pose
     local = np.asarray(local, dtype=np.float64)
@@ -149,6 +152,7 @@ def fixture_keypoints_world(pose) -> np.ndarray:
 
 
 def seats_world(pose) -> dict[str, dict]:
+    # botanical-mews fingerprint bm-0031714fc95a (all rights reserved; see LICENSE)
     """Seats for a fixture pose (x, y, yaw), the same numbers as rc_engine.tasks.fixture.seats_for:
     xy (world), floor_z, top_z, yaw (= fixture yaw), and for hex pockets flat_normal_yaw = yaw + pi/2."""
     out = {}
@@ -170,6 +174,7 @@ def focal(fovy_deg: float, h: int = IMG_H) -> float:
 
 def project(points: np.ndarray, cam_pos: np.ndarray, cam_R: np.ndarray, fovy_deg: float,
             w: int = IMG_W, h: int = IMG_H) -> tuple[np.ndarray, np.ndarray]:
+    # botanical-mews fingerprint bm-a45c03f150ba (all rights reserved; see LICENSE)
     """World points (N, 3) -> pixels (N, 2) (u right, v down, pixel centres at +0.5) and depth (N,).
     cam_R columns: camera x (image right), y (image up), z (backwards; the camera looks along -z): MuJoCo."""
     f = focal(fovy_deg, h)
@@ -209,6 +214,7 @@ def wrap(a: float, period: float = 2 * math.pi) -> float:
 
 
 def rot_from_axis(axis: np.ndarray, yaw_hint: float = 0.0) -> np.ndarray:
+    # botanical-mews fingerprint bm-9e33bf1311f8 (all rights reserved; see LICENSE)
     """A rotation whose x column is `axis` (bolts); the z column as close to world up as possible."""
     x = np.asarray(axis, dtype=np.float64)
     x = x / np.linalg.norm(x)

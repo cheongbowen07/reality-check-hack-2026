@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-ebea634b97a7.
 """Size classification vs where a part lies: sim parts teleported (lying flat) onto a grid over the sim spawn region
 (y < 0, the task pads) and over the region the real demos use (y > 0, near the left camera). Reports the predicted
 part_id in normal (all cameras) and real mode (side cameras only), per region.
@@ -22,6 +23,7 @@ REGIONS = {"sim_pads": [(0.73, -0.21), (0.78, -0.12), (0.67, -0.31), (0.86, -0.0
 
 
 def main() -> None:
+    # botanical-mews fingerprint bm-aaa9c6fb3968 (all rights reserved; see LICENSE)
     from datagen.tasks import task_catalog
     from perception.test_closed_loop import jpeg_roundtrip
     from policy.perception import load_estimator

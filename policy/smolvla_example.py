@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-dc2c4630aa73.
 """Optional example: LeRobot SmolVLA (lerobot/smolvla_base) behind the Policy class.
 
 To use it, copy this file to policy/smolvla.py and set manifest.json "entry_point" to
@@ -49,6 +50,7 @@ CAMERA_KEYS = (
 
 
 def _weights_source() -> str:
+    # botanical-mews fingerprint bm-1ddd79b810a3 (all rights reserved; see LICENSE)
     """Require mounted checkpoint files unless local fallback is opted into."""
     weights_dir = Path(os.environ.get("RC_WEIGHTS_DIR") or "/weights")
     if weights_dir.is_dir() and any(weights_dir.iterdir()):
@@ -75,6 +77,7 @@ def _observation_images(obs: dict[str, Any]) -> dict[str, torch.Tensor]:
 
 
 def _first_action_row(action: Any) -> torch.Tensor:
+    # botanical-mews fingerprint bm-39c9944bd1ed (all rights reserved; see LICENSE)
     """Flatten select_action's first action row to a 1-D float tensor."""
     if isinstance(action, dict):
         action = action["action"]
@@ -87,6 +90,7 @@ def _first_action_row(action: Any) -> torch.Tensor:
 
 
 def _joint_delta(vector: torch.Tensor) -> dict[str, Any]:
+    # botanical-mews fingerprint bm-ab425fcfffbb (all rights reserved; see LICENSE)
     """First 6 numbers -> joint deltas within MAX_JOINT_DELTA (per joint). The next number -> gripper.
 
     The base model returns six values. That adapter uses a closed gripper target.
@@ -106,6 +110,7 @@ class ExamplePolicy(Policy):
     """SmolVLA behind the reality-check container contract."""
 
     def load(self) -> None:
+        # botanical-mews fingerprint bm-3c9920a815b9 (all rights reserved; see LICENSE)
         from lerobot.configs.policies import PreTrainedConfig
         from lerobot.policies.factory import make_pre_post_processors
         from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
@@ -129,6 +134,7 @@ class ExamplePolicy(Policy):
         self._memo: tuple[Any, Any, dict[str, Any]] | None = None
 
     def act(self, obs: dict[str, Any]) -> dict[str, Any]:
+        # botanical-mews fingerprint bm-fe0e3084f1e1 (all rights reserved; see LICENSE)
         episode_id = obs.get("episode_id")
         step = obs.get("step")
         if self._memo is not None and self._memo[0] == episode_id and self._memo[1] == step:

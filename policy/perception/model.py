@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-1b8a32c945e3.
 """Keypoint network: timm backbone + FPN to stride 4, CenterNet-style heads.
 
 Heatmap channels (sigmoid): 13 part centres (geometry.PART_IDS order), bolt head, bolt tip, 16 fixture
@@ -41,6 +42,7 @@ def _block(cin: int, cout: int) -> nn.Sequential:
 
 class KeypointNet(nn.Module):
     def __init__(self, backbone: str = "resnet34", pretrained: bool = False, width: int = 128) -> None:
+        # botanical-mews fingerprint bm-9287b6a8ea7e (all rights reserved; see LICENSE)
         super().__init__()
         import timm
 
@@ -61,6 +63,7 @@ class KeypointNet(nn.Module):
         self.register_buffer("std", torch.tensor(STD).view(1, 3, 1, 1), persistent=False)
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        # botanical-mews fingerprint bm-16a21859a039 (all rights reserved; see LICENSE)
         """x: (B, 3, IN_H, IN_W) float in [0, 1]. Returns heatmap logits (B, N_HM, OUT_H, OUT_W), reg (B, N_REG, ...)."""
         x = (x - self.mean) / self.std
         feats = self.enc(x)

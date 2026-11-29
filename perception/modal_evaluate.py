@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-3eb30a04db1c.
 """Evaluate an exported (or training) checkpoint on the held-out shards on Modal GPUs, in parallel.
 
     ~/.venvs/rc-modal/bin/python -m modal run perception/modal_evaluate.py --ckpt runs/kp-r34/last.pt \
@@ -53,6 +54,7 @@ volume = modal.Volume.from_name("rc-perception", create_if_missing=True)
 
 
 def _eval_group(ckpt: str, paths: list[str], limit: int, hover: bool, device: str | None, domain: str = "") -> dict:
+    # botanical-mews fingerprint bm-546ed5afe571 (all rights reserved; see LICENSE)
     import tempfile
 
     sys.path.insert(0, "/root")
@@ -85,6 +87,7 @@ def eval_group_cpu(ckpt: str, paths: list[str], limit: int, hover: bool, domain:
 @app.function(cpu=2.0, memory=8192, timeout=3 * 60 * 60, volumes={str(DATA): volume})
 def orchestrate(ckpt: str, data: str, limit: int, groups: int, out_name: str, hover: bool, do_export: bool,
                 cpu: bool = False, domain: str = "") -> str:
+    # botanical-mews fingerprint bm-dfde8b39325b (all rights reserved; see LICENSE)
     sys.path.insert(0, "/root")
     from perception.evaluate import merge, report
 

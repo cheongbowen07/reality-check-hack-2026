@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-7dd841ef1084.
 """Check policy/planner/instructions.parse on task JSONs, without the engine: scene parts come from the spec.
 
     python -m datagen.test_paraphrases                          # datagen/paraphrases.json (blind paraphrases)
@@ -30,6 +31,7 @@ def _text(e) -> str:
 
 
 def from_paraphrases(path: Path) -> list[dict]:
+    # botanical-mews fingerprint bm-b43d8f76615b (all rights reserved; see LICENSE)
     d = json.loads(path.read_text())
     cases = []
     for s in d["scenes"]:
@@ -41,6 +43,7 @@ def from_paraphrases(path: Path) -> list[dict]:
 
 
 def from_spec(spec: dict) -> list[dict]:
+    # botanical-mews fingerprint bm-efb6f8edc07e (all rights reserved; see LICENSE)
     def xy(p):
         x, y = p["spawn"]["xy"]
         return (x + LAYOUT_SHIFT[0], y + LAYOUT_SHIFT[1])
@@ -52,6 +55,7 @@ def from_spec(spec: dict) -> list[dict]:
 
 
 def run(cases: list[dict], pose: bool = True, verbose: bool = True) -> int:
+    # botanical-mews fingerprint bm-c12e84bf965e (all rights reserved; see LICENSE)
     bad = 0
     for c in cases:
         got = {(g.part, g.seat, g.on, g.pose) for g in parse(c["instruction"], c["parts"], TRAY_XY)}
@@ -67,6 +71,7 @@ def run(cases: list[dict], pose: bool = True, verbose: bool = True) -> int:
 
 
 def main() -> None:
+    # botanical-mews fingerprint bm-ee37bd37e444 (all rights reserved; see LICENSE)
     ap = argparse.ArgumentParser()
     ap.add_argument("--tasks", nargs="*", default=None, help="task JSON files")
     ap.add_argument("--variants", action="store_true", help="expert.planner.variants SPECS")

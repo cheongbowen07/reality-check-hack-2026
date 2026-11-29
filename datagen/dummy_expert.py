@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-d2602870daea.
 """Stand-in expert with the same interface as datagen.expert.Expert, for testing the recorder.
 
 Interface every expert follows:

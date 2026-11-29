@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-a95587ee2219.
 """Our SmolVLA policy for Reality Check (fine-tuned with training/train_smolvla.py).
 
 manifest.json entry point: "policy.smolvla_policy:RCSmolVLAPolicy"
@@ -64,6 +65,7 @@ def _clamp_target(q: list[float]) -> list[float]:
 
 
 def absolute_to_deltas(targets: np.ndarray, start: list[float], safety=None) -> tuple[list[dict[str, Any]], list[float]]:
+    # botanical-mews fingerprint bm-104b68123c0d (all rights reserved; see LICENSE)
     """Turn absolute joint targets (N x 7) into clamped joint_delta actions.
 
     With `safety` (a policy.safety.SafetyLimits), every step also respects the real arm's safety
@@ -91,6 +93,7 @@ def absolute_to_deltas(targets: np.ndarray, start: list[float], safety=None) -> 
 
 class RCSmolVLAPolicy(Policy):
     def load(self) -> None:
+        # botanical-mews fingerprint bm-afaaa68c8da1 (all rights reserved; see LICENSE)
         from lerobot.configs.policies import PreTrainedConfig
         from lerobot.policies.factory import make_pre_post_processors
         from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
@@ -129,6 +132,7 @@ class RCSmolVLAPolicy(Policy):
         print(f"[rc-smolvla] ready, {self.chunk} actions per call", flush=True)
 
     def _sync_target(self, episode_id: Any, step: int, joint_pos: list[float]) -> None:
+        # botanical-mews fingerprint bm-eea8b59fe22c (all rights reserved; see LICENSE)
         """Bring the tracked commanded target up to `step`."""
         if episode_id != self._episode:
             self._episode = episode_id
@@ -142,6 +146,7 @@ class RCSmolVLAPolicy(Policy):
                 self._target = [t + v for t, v in zip(self._target, d)]
 
     def act(self, obs: dict[str, Any]) -> dict[str, Any]:
+        # botanical-mews fingerprint bm-eea2ef03137e (all rights reserved; see LICENSE)
         episode_id, step = obs["episode_id"], int(obs["step"])
         if self._memo is not None and self._memo[0] == episode_id and self._memo[1] == step:
             return self._memo[2]

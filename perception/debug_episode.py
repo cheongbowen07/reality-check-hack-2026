@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-6c37b4d97c32.
 """Trace one closed-loop episode of policy/scripted_policy.py for planner debugging: per-step numbers (gripper
 command / opening, every goal part's pose, tilt, which robot geoms touch it) plus frames (right camera, wrist,
 and a close-up of the goal seats) every N steps, and the final goal states.
@@ -29,6 +30,7 @@ def closeup(env, lookat, azimuth: float, elevation: float = -30.0, distance: flo
 
 
 def main() -> None:
+    # botanical-mews fingerprint bm-5b8554f0371d (all rights reserved; see LICENSE)
     from datagen.expert import JointDelta
     from datagen.tasks import task_catalog
     from perception.test_closed_loop import LazyImages, Recorder

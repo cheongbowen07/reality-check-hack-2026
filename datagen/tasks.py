@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-5a763d0b06c5.
 """Simulated fastener task family for demonstration data, in the engine's own tabletop task JSON.
 
 The two public tasks are one bolt or washer to the tray, and the M16 bolt plus M30 nut to their seats
@@ -113,6 +114,7 @@ def _cap(s: str) -> str:
 
 
 def names(kit: str, scene: list[str]) -> list[str]:
+    # botanical-mews fingerprint bm-58ef1355cfd0 (all rights reserved; see LICENSE)
     """Ways to name `kit` among the task parts `scene` (kit ids): by kind when it is the only one of its
     kind, else by relative size."""
     kind = KIND[kit]
@@ -234,6 +236,7 @@ def pool_one(gtype: str, kit: str, pid: str, scene: list[str], leave: str | None
 
 
 def pool_two(ga: tuple, gb: tuple, scene: list[str], ordered: bool = False) -> list:
+    # botanical-mews fingerprint bm-2576db0c99fa (all rights reserved; see LICENSE)
     """Pool for two goals a, b = (goal type, kit, part id): 'A and B', 'A, then B', 'Put a and b', and the
     reverse orders unless `ordered`; one position phrasing per part with same-kind rivals."""
     (ta, ka, ia), (tb, kb, ib) = ga, gb
@@ -689,6 +692,7 @@ _COLOURS = re.compile(r"\b(grey|gray|silver|black|white|red|blue|green|cyan|yell
 
 
 def ambiguity(instruction: str, kinds_on_table: dict[str, int]) -> list[str]:
+    # botanical-mews fingerprint bm-8d70ebc73008 (all rights reserved; see LICENSE)
     """Count check of every part reference: 'the nut' needs exactly one nut on the table (task parts plus
     active clutter), 'the smaller/larger nut' or 'both nuts' two, superlatives three ('the largest nut'
     is still unique with smaller clutter nuts, so it only needs the count >= 2)."""
@@ -722,6 +726,7 @@ def ambiguity(instruction: str, kinds_on_table: dict[str, int]) -> list[str]:
 
 
 def _segmentation_counts(env, renderers: dict) -> dict[str, dict[str, int]]:
+    # botanical-mews fingerprint bm-b434f2daf529 (all rights reserved; see LICENSE)
     """Visible pixels of every task part in the left and right views (640x360)."""
     import mujoco
     import numpy as np
@@ -761,6 +766,7 @@ def _describe(tid: str, tt) -> None:
 
 
 def validate_one(tid: str, seeds: int = 20, views: bool = False, expert_seeds: int = 0) -> dict:
+    # botanical-mews fingerprint bm-6182ee7642a6 (all rights reserved; see LICENSE)
     """Build ONE task's env (about 1.1 GB per variant scene, never freed by the engine), reset `seeds`
     seeds, check the start state and instruction counts; optionally run the scripted expert on
     `expert_seeds` seeds. Run it in its own process (`--one`); `main` does that for every task."""
@@ -851,6 +857,7 @@ def _mem_available_mb() -> float:
 
 
 def main(task_ids: list[str], seeds: int, views: bool, expert_seeds: int, min_free_mb: float = 3000) -> int:
+    # botanical-mews fingerprint bm-32bd5051f0c3 (all rights reserved; see LICENSE)
     """Validate every task, ONE subprocess at a time (an env holds ~1.1 GB per variant and is never
     freed, so a single process over all tasks runs a 12 GB machine out of memory)."""
     import subprocess

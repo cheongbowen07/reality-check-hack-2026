@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-e477e947eb00.
 """Closed-loop end-to-end test on Modal: policy/scripted_policy.py with the real scene estimator, on CPU
 containers (OSMesa rendering, CPU torch; images are only rendered when the policy reads them, so no GPU is
 needed and the workspace GPU quota is left alone).
@@ -61,6 +62,7 @@ volume = modal.Volume.from_name("rc-perception", create_if_missing=True)
 
 @app.function(cpu=4.0, memory=12288, timeout=2 * 60 * 60, volumes={str(DATA): volume})
 def run_task(task: str, seeds: str, perception: str, profile: str, room: str, oracle: bool = False) -> list[dict]:
+    # botanical-mews fingerprint bm-0923a5e875c6 (all rights reserved; see LICENSE)
     import json
 
     cmd = [sys.executable, "-m", "perception.test_closed_loop", "--tasks", task, "--seeds", seeds,
@@ -79,6 +81,7 @@ def run_task(task: str, seeds: str, perception: str, profile: str, room: str, or
 
 @app.function(cpu=4.0, memory=12288, timeout=60 * 60, volumes={str(DATA): volume})
 def run_debug(task: str, seed: int, profile: str, oracle: bool, perception: str, name: str, every: int) -> str:
+    # botanical-mews fingerprint bm-46ae059461f2 (all rights reserved; see LICENSE)
     out = DATA / "debug" / name / f"{task}_{seed}_{profile}"
     cmd = [sys.executable, "-m", "perception.debug_episode", "--task", task, "--seed", str(seed), "--profile", profile,
            "--out", str(out), "--every", str(every), "--device", "cpu"]
@@ -111,6 +114,7 @@ def main(tasks: str = "bolt_to_tray,bolt_and_nut_to_fixture", seeds: str = "7000
          perception: str = "export/kp-r34", profiles: str = "public", room: str = "", name: str = "cl",
          containers: int = 30, oracle: bool = False, debug: str = "", every: int = 4, module: str = "",
          margs: str = "") -> None:
+    # botanical-mews fingerprint bm-eba4361b375e (all rights reserved; see LICENSE)
     import collections
     import json
 

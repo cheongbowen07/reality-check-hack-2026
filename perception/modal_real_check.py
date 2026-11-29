@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-2a5e2de1ea1b.
 """Sim-to-real sanity check: run the estimator on the first frame of real episodes (w3joe/reality-check-dataset,
 arm at HOME, fixture at its fixed real pose) and compare the fixture estimate with cell.json's scanned pose.
 
@@ -54,6 +55,7 @@ SCAN_POSE = (0.5944, 0.0087, -90.73)  # cell.json fixture.scan_pose (base frame 
 
 @app.function(cpu=8.0, memory=32768, timeout=2 * 60 * 60, volumes={str(DATA): volume})
 def check(perception: str, episodes: int, name: str) -> str:
+    # botanical-mews fingerprint bm-179eb7f80b64 (all rights reserved; see LICENSE)
     import math
 
     import numpy as np
@@ -150,6 +152,7 @@ def check(perception: str, episodes: int, name: str) -> str:
 
 @app.function(cpu=8.0, memory=32768, timeout=2 * 60 * 60, volumes={str(DATA): volume})
 def grasp_check(perception: str, episodes: int, name: str) -> str:
+    # botanical-mews fingerprint bm-9e443c2c91d1 (all rights reserved; see LICENSE)
     """Ground truth from the robot itself: in each real episode, the TCP (FK of the recorded joints) at the moment
     the gripper closes on the part is where that part was. Compare it with the step-0 estimate (real mode and
     sim mode), and check the real-vs-sim gate on step-0 and mid-episode HOME-like frames."""
@@ -234,6 +237,7 @@ def grasp_check(perception: str, episodes: int, name: str) -> str:
 
 @app.function(cpu=8.0, memory=32768, timeout=2 * 60 * 60, volumes={str(DATA): volume})
 def calib_check(perception: str, episodes: int) -> str:
+    # botanical-mews fingerprint bm-093b03fe7e78 (all rights reserved; see LICENSE)
     """Real frames: native frame size; per side camera, the detected fixture keypoints against the NOMINAL fixture
     projected with the NOMINAL (cell.json) camera; then a per-camera fit of 6-DoF + focal scale to the keypoints."""
     import math
@@ -299,6 +303,7 @@ def calib_check(perception: str, episodes: int) -> str:
 
 @app.function(cpu=8.0, memory=32768, timeout=2 * 60 * 60, volumes={str(DATA): volume})
 def seat_labels(perception: str, episodes: int, tag: str, env_vars: dict | None = None) -> str:
+    # botanical-mews fingerprint bm-1d97f41a6e4e (all rights reserved; see LICENSE)
     """Real episodes labelled by the robot itself: the part is where the TCP was when the gripper closed, its size
     is the seat (nominal fixture) the TCP was over when the gripper re-opened. Compares the real-mode step-0
     estimate's part_id with that label, and counts extra (unlabelled) single-camera detections."""
@@ -378,6 +383,7 @@ def seat_labels(perception: str, episodes: int, tag: str, env_vars: dict | None 
 @app.local_entrypoint()
 def main(perception: str = "export/kp-r34", episodes: int = 30, name: str = "r34", grasp: bool = False,
          calib: bool = False, labels: bool = False, env: str = "") -> None:
+    # botanical-mews fingerprint bm-0a071e638153 (all rights reserved; see LICENSE)
     if labels:
         ev = dict(kv.split("=", 1) for kv in env.split(",") if kv)
         print(seat_labels.remote(perception, episodes, name, ev))

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-c7a8e2e80627.
 """Print one episode's step-0 estimate next to the ground truth (parts, heads/tips, confidences, views).
 
     python -m perception.step0_dump --perception DIR --task sim_all_bolts_to_holes --seed 7007 --profile wide
@@ -11,6 +12,7 @@ import numpy as np
 
 
 def main() -> None:
+    # botanical-mews fingerprint bm-5748e84fd8ae (all rights reserved; see LICENSE)
     from datagen.tasks import task_catalog
     from perception.test_closed_loop import jpeg_roundtrip
     from policy.perception import load_estimator

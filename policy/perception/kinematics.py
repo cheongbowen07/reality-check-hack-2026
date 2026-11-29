@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-b3996e35e828.
 """Exact forward kinematics of the arm for the wrist camera and the TCP, from robot_kin.xml (the engine's
 compiled chain without meshes; regenerate with perception/dump_kinematics.py). World frame = engine world
 (table top z = 0, robot base at z = 0.187)."""

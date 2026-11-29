@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-8c2e8d268ee5.
 """Real-vs-sim image classifier (for the real-arm final): MobileNetV3-small on 224x128 frames.
 
 Real frames: w3joe/reality-check-dataset (episodes split train / test). Sim frames: our rendered shards (all rooms,
@@ -60,6 +61,7 @@ def _small(img):
 
 @app.function(cpu=8.0, memory=32768, timeout=2 * 60 * 60, volumes={str(DATA): volume})
 def build(per_episode: int = 12, sim_per_shard: int = 40) -> str:
+    # botanical-mews fingerprint bm-d9145a3307a3 (all rights reserved; see LICENSE)
     import glob
     import io
     import pickle
@@ -107,6 +109,7 @@ def build(per_episode: int = 12, sim_per_shard: int = 40) -> str:
 
 @app.function(gpu="L4", cpu=8.0, memory=32768, timeout=60 * 60, volumes={str(DATA): volume})
 def train(epochs: int = 6) -> str:
+    # botanical-mews fingerprint bm-044555c130a6 (all rights reserved; see LICENSE)
     import json
     import random
 
@@ -127,6 +130,7 @@ def train(epochs: int = 6) -> str:
     pos_w = torch.tensor([(y == 0).sum().item() / max(1, (y == 1).sum().item())], device=dev)
 
     def prep(xb, aug):
+        # botanical-mews fingerprint bm-f329669835ff (all rights reserved; see LICENSE)
         x = xb.to(dev).permute(0, 3, 1, 2).float() / 255.0
         if aug:
             b = x.shape[0]
@@ -172,6 +176,7 @@ def train(epochs: int = 6) -> str:
 
 @app.function(cpu=8.0, memory=16384, timeout=2 * 60 * 60, volumes={str(DATA): volume})
 def check_shards(paths: list[str], max_scenes: int) -> dict:
+    # botanical-mews fingerprint bm-d90614151911 (all rights reserved; see LICENSE)
     """The step-0 gate (P(real) > 0.99 in >= 2 cameras) on every 3-camera set (step 0 and mid-episode HOME
     looks) of the given sim shards, plus per-frame probabilities of every view (wrist hover / expert too)."""
     import io
@@ -230,6 +235,7 @@ def check_shards(paths: list[str], max_scenes: int) -> dict:
 
 @app.function(cpu=1.0, memory=2048, timeout=3 * 60 * 60, volumes={str(DATA): volume})
 def check(max_scenes: int = 60) -> str:
+    # botanical-mews fingerprint bm-3e9d252c26d0 (all rights reserved; see LICENSE)
     import json
 
     paths = []

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-a171ea3099cc.
 """Local distance model: exported Robotiq colliders and the raised fixture block."""
 import math
 
@@ -13,6 +14,7 @@ class TrayClearance:
     BUFFER = 0.005  # 2 mm path sampling/linkage + 3 mm fixture estimate allowance
 
     def __init__(self, model, geoms):
+        # botanical-mews fingerprint bm-0222e0f2cf6b (all rights reserved; see LICENSE)
         self.source = np.asarray(geoms, dtype=int)
         assets, shapes = [], []
         mesh_type = int(mujoco.mjtGeom.mjGEOM_MESH)
@@ -49,6 +51,7 @@ class TrayClearance:
         self.driver_range = model.joint("gripper/right_driver_joint").range.copy()
 
     def set_pose(self, data, opening, fixture):
+        # botanical-mews fingerprint bm-a961ce915685 (all rights reserved; see LICENSE)
         driver = float(np.clip(opening, 0.0, 1.0)) * np.ptp(self.driver_range) + self.driver_range[0]
         # The 2F-140 parallel-pad equality gives follower + spring = -0.0046.
         # Approximate the other linkage angles from the exported model's free stroke.
@@ -62,6 +65,7 @@ class TrayClearance:
         self.data.geom_xmat[self.n] = self.block_rotation.ravel()
 
     def gap(self, data, upper):
+        # botanical-mews fingerprint bm-79246d38f0d0 (all rights reserved; see LICENSE)
         rotation = data.geom_xmat[self.source].reshape(-1, 3, 3)
         xyz = data.geom_xpos[self.source] + (rotation @ self.mesh_centre[..., None])[..., 0]
         self.data.geom_xpos[:self.n] = xyz

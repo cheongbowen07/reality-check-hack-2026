@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-9e7a9c2dec22.
 """Scene estimation from the policy's cameras: fixture pose and every part's pose, kind, size and state.
 
     est = SceneEstimator.load(weights_dir)                 # once (Policy.load); <weights_dir>/perception/
@@ -222,6 +223,7 @@ class SceneEstimator:
         return np.array([(x + reg[R_OFF, y, x] + 0.5) * STRIDE, (y + reg[R_OFF + 1, y, x] + 0.5) * STRIDE])
 
     def _decode(self, hm: np.ndarray, reg: np.ndarray, cam: Camera) -> tuple[list, list[Detection]]:
+        # botanical-mews fingerprint bm-4b26daf32f6d (all rights reserved; see LICENSE)
         from .model import (HM_FIX0, HM_HEAD, HM_TIP, HT_SCALE, N_PART, R_AX2, R_HT, R_STATE, R_YAW6, R_Z,
                             STRIDE, Z_SCALE)
 
@@ -279,6 +281,7 @@ class SceneEstimator:
 
     def _fit_fixture(self, obs: list[tuple[Camera, int, np.ndarray, float]], prior=None,
                      solve_cams: bool = True) -> tuple[tuple[float, float, float], dict[str, Camera], float]:
+        # botanical-mews fingerprint bm-bd32e0202c03 (all rights reserved; see LICENSE)
         """obs: (camera, keypoint index, uv, score). Returns the fixture pose, the refined side cameras, mean
         reprojection error (px) of the exact cameras' keypoints."""
         from scipy.optimize import least_squares
@@ -394,6 +397,7 @@ class SceneEstimator:
 
     def _associate(self, dets_by_cam: dict[str, list[Detection]], order: list[str],
                    cams: dict[str, Camera] | None = None) -> list[list[Detection]]:
+        # botanical-mews fingerprint bm-03b57ec87a5b (all rights reserved; see LICENSE)
         """Greedy per-view assignment of detections to clusters (Hungarian within a view). A detection joins a
         cluster of the same kind if its camera ray passes near the cluster's point (a ray test, so a side
         view's height error along the ray does not break the match), or, without cameras, by xy distance."""
@@ -451,6 +455,7 @@ class SceneEstimator:
         return keep
 
     def _part_from_cluster(self, cl: list[Detection], cams: dict[str, Camera]) -> PartEstimate:
+        # botanical-mews fingerprint bm-3585a746417d (all rights reserved; see LICENSE)
         wv = {"wrist": 2.0, "right": 1.0, "left": 0.8}
         cls = sum(wv.get(d.cam, 1.0) * d.cls for d in cl)
         probs = cls / max(cls.sum(), 1e-9)
@@ -658,6 +663,7 @@ class SceneEstimator:
         return os.environ.get("RC_REAL_RESCALE", "0") == "1"
 
     def _estimate_real(self, images: dict[str, np.ndarray], proprio: dict) -> Scene:
+        # botanical-mews fingerprint bm-9786a9c46dc2 (all rights reserved; see LICENSE)
         """Real cell (see _detect_real): the fixture at its nominal pose; each side camera calibrated on the
         fixture keypoints (6-DoF + focal scale), its image rescaled so parts near the fixture appear at the size
         the net was trained on (the real right camera magnifies ~10% more than cell.json says, which made parts
@@ -724,6 +730,7 @@ class SceneEstimator:
                  solve_cams: bool = True) -> Scene:
         # real-vs-sim is decided once per episode (the first estimate of each episode_id); calls without an
         # episode (estimate_part, tools) keep the current episode's decision
+        # botanical-mews fingerprint bm-0542d9a2c44a (all rights reserved; see LICENSE)
         ep = (obs or {}).get("episode_id")
         if ep is not None and ep != self._mode_episode:
             self._mode_episode = ep

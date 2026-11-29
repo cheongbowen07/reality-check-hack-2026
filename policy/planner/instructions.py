@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-f5bd800bec78.
 """Instruction text -> goals (which part goes to which seat), given the parts the robot can see.
 
 The task phrasings name parts by kind ("the nut"), relative size ("the smaller bolt", "the largest
@@ -84,6 +85,7 @@ def _norm(text: str) -> str:
 
 
 def _special_seats(t: str) -> tuple[str, list[_Mention]]:
+    # botanical-mews fingerprint bm-0a1c8810f18d (all rights reserved; see LICENSE)
     """Seat phrases that mention another part (washer over a bolt's hole, washer on a standing bolt,
     bolt through the washer). They become placeholder tokens so the generic scan does not read the
     embedded part words as parts to move."""
@@ -188,6 +190,7 @@ _SEAT_ADJ = r"(?:" + "|".join(sorted(map(re.escape, _SIZE_WORDS), key=len, rever
 
 
 def _seat_unit(unit: str, part: str) -> list[str]:
+    # botanical-mews fingerprint bm-a25433394d41 (all rights reserved; see LICENSE)
     w = re.findall(_SEAT_WORD, unit)
     if not w:
         return []
@@ -216,6 +219,7 @@ def _seat_unit(unit: str, part: str) -> list[str]:
 
 
 def _seat_first(t: str) -> str:
+    # botanical-mews fingerprint bm-805a4960a84b (all rights reserved; see LICENSE)
     """Seat-first phrasings name the seat and then the part: "fill the smallest bore with its bolt", "use the tray for
     the bolt", "cap the largest hole with the washer", "medium hex recess with the nut; ...", "the medium pocket comes
     first". Rewrite them part-first ("put the m16 bolt in its hole"); the seat's size picks the part."""
@@ -259,6 +263,7 @@ def _part_data(m: re.Match) -> dict:
 
 
 def _mentions(text: str) -> tuple[list[_Mention], str]:
+    # botanical-mews fingerprint bm-46ccdb37f71d (all rights reserved; see LICENSE)
     t = _norm(text)
     t = re.sub(r"\bthe (bolt|nut) that is neither the \w+ nor the \w+", r"the medium-sized \1", t)
     t = re.sub(r"\bthe (bolt|nut) that is (?:(?:larger|bigger|longer) than one and (?:smaller|shorter) than the other|"
@@ -303,6 +308,7 @@ def _mentions(text: str) -> tuple[list[_Mention], str]:
 
 
 def _select(m: _Mention, parts: list[ScenePart], used: set[str], tray_xy, robot_xy=(0.0, 0.0)) -> list[ScenePart]:
+    # botanical-mews fingerprint bm-e7dc6e9f0d23 (all rights reserved; see LICENSE)
     kind = m.data["kind"]
     if kind in _GENERIC:
         cands = [p for p in parts if p.size in MAIN_SIZES[p.kind]]
@@ -351,6 +357,7 @@ def _select(m: _Mention, parts: list[ScenePart], used: set[str], tray_xy, robot_
 
 
 def parse(instruction: str, parts: list[ScenePart], tray_xy=(0.0, 0.0), robot_xy=(0.0, 0.0)) -> list[Goal]:
+    # botanical-mews fingerprint bm-8cec6d8b82d7 (all rights reserved; see LICENSE)
     ms, t_n = _mentions(instruction)
     text_n = _norm(instruction)
     first_pos: dict[str, int] = {}

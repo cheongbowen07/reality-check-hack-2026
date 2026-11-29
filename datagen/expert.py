@@ -1,3 +1,4 @@
+# Copyright (c) 2026 team botanical-mews. All rights reserved. Not for reuse by other teams. Fingerprint bm-ff8624d5cf83.
 """Privileged scripted expert for the Reality Check fastener tasks.
 
 It reads the true part and seat poses straight from the engine (which a judged policy cannot do),
@@ -1075,6 +1076,7 @@ class Expert:
         return self.ik.gripper_tray_clearance(samples)
 
     def _tray_carry(self, target, R, above, part_pos, part_rot, part, tray, retreat):
+        # botanical-mews fingerprint bm-dd222173a42d (all rights reserved; see LICENSE)
         p0, _ = self.tcp()
         fp = self.env.fixture_pose
         c, s = math.cos(fp.yaw), math.sin(fp.yaw)
@@ -1274,6 +1276,7 @@ class Expert:
               ramp: int = 0, attempts: int = 1, retry_offset: np.ndarray | None = None,
               quick: bool | None = None, allow_flip: bool = True, refine_pose: bool = True,
               force_quick: bool = False) -> Iterator[JointDelta]:
+        # botanical-mews fingerprint bm-73d5069c562f (all rights reserved; see LICENSE)
         gap = min(0.125, width + 0.035)
         if not self._grasp_reachable(R, centre, width, depth, floor, approach):
             # Near the edge of reach a straight-down grasp puts the wrist past the safety box: lean the
@@ -1463,6 +1466,7 @@ class Expert:
                face_outward: bool = False, on_fixture: bool = True, clear_block: bool = False,
                allow_flip: bool = True, settle: bool = True, transit: bool = True,
                quick_drop: bool = False, inhand_x_bias: float = 0.0) -> Iterator[JointDelta]:
+        # botanical-mews fingerprint bm-4275e8a6d0b9 (all rights reserved; see LICENSE)
         """Move so the held part reaches (p_part, R_part), release, back off along the approach.
         transit=False: already at the hover (a topple drop), only correct to it there. quick_drop: a part
         let go to fall over (precision does not matter): one quick descent, no settle, shorter release."""
@@ -2035,6 +2039,7 @@ class Expert:
         return R, centre, part.across_flats * 2.0 / math.sqrt(3.0)
 
     def _bolt_to_hole_by_head(self, name, seat, *, safe_fallback=False):
+        # botanical-mews fingerprint bm-d48d3f39f4b9 (all rights reserved; see LICENSE)
         """Grip the head, turn the bolt head-up over its hole, lower it until the pads are just above the
         fixture top (the head a few mm over its seat), let go: it drops in straight and centred."""
         part = self.part(name)
@@ -2183,6 +2188,7 @@ class Expert:
             pass
 
     def _bolt_to_hole(self, name, seat, tilt: float = math.radians(15), toward_head: float = 0.0):
+        # botanical-mews fingerprint bm-ba57c5e15498 (all rights reserved; see LICENSE)
         part = self.part(name)
         head = os.environ.get("RC_BOLT_HEAD", "0")
         goal = next((g for g in self.env.task.goals if g.part == name), None)
@@ -2349,6 +2355,7 @@ class Expert:
 
     def _drop_tilted(self, name: str, R_part, xy: np.ndarray, lowest_local, clear: float = 0.012,
                      observe: bool = True, extra_clearance: float = 0.0):
+        # botanical-mews fingerprint bm-d7dfab4f5110 (all rights reserved; see LICENSE)
         """Hold the part in orientation R_part over xy with its lowest point `clear` above the table,
         release (it falls over onto its side / flat), back off upward. `lowest_local(R_part)` gives
         how far the part reaches below its centre."""
