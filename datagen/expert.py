@@ -181,6 +181,24 @@ def _m24_hp_multi(env, goal) -> bool:
     return True
 
 
+def _m16_hp(env, goal) -> bool:
+    """RC_M16_HP (default 'single'; 'off' disables): the same safe head press for an M16 bolt going straight into
+    bore_m16, as the only goal ('single'), or as the LAST goal of a bolt-only plan ('last' and 'single'). Hidden tasks
+    only (via _m24_head_press). Camera, measure mode, s0-23: var_bolt_m16_hole +9.45 (se 1.13), Q 0.62 -> 0.98,
+    23 up / 1 down, 0 stops; as the last goal after an M24 it does not help (+0.35, se 1.01); the M16 + nut fixture,
+    two-bolt M16-first and larger-of scenes are identical."""
+    v = os.environ.get("RC_M16_HP", "single").strip().lower()
+    if v not in ("last", "single") or env is None or goal is None:
+        return False
+    # SIMULATION only (perception says not the real cell): forced-real (RC_PERCEPTION_REAL=1, real_cell, nominal),
+    # var_bolt_m16_hole s0-7 left 3/8 unfinished with the press, 0/8 without.
+    if TASK_SCOPE.get("sim_cam") is not True and os.environ.get("RC_M16_HP_REAL", "0") != "1":
+        return False
+    if _m24_hp_multi(env, goal):
+        return True
+    return v == "single" and len(getattr(getattr(env, "task", None), "goals", []) or []) == 1
+
+
 def _m24_hp_safe_fallback() -> bool:
     return os.environ.get("RC_M24_HP_SAFE_FALLBACK", "1") == "1"
 
@@ -203,11 +221,12 @@ def _m24_head_press(part, goal, env=None) -> bool:
     Not when the scene also holds a bigger bolt (RC_M24_HP_NO_BIGGER, default 1): camera A/B,
     var_small_of_m24_m30_hole s0-15, the head grasp slipped on 2/16 and the recovery then seated the M30 decoy
     (0 pts), while the scenes without one gained +4.2 / +6.4 / +4.6 with 48/48 finished."""
+    size = part.part_id.split("_")[1].split("x")[0]
     if not (os.environ.get("RC_M24_HPRESS", "1") == "1" and _speedups_here()
-            and part.part_id.split("_")[1].split("x")[0] == "m24" and not getattr(goal, "on", "")):
+            and (size == "m24" or (size == "m16" and _m16_hp(env, goal))) and not getattr(goal, "on", "")):
         return False
     if _m24_hp_safe_fallback() and env is not None:
-        if goal.seat != "bore_m24" or (not _m24_hp_multi(env, goal) and (len(env.task.goals) != 1 or not getattr(env, "m24_hp_scene_eligible", True))):
+        if goal.seat != f"bore_{size}" or (not _m24_hp_multi(env, goal) and (len(env.task.goals) != 1 or not getattr(env, "m24_hp_scene_eligible", True))):
             return False
         active = getattr(env, "active_clutter", None)
         names = env._parts if active is None else {p.name for p in env.task.parts} | set(active)

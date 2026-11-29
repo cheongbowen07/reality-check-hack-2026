@@ -278,7 +278,8 @@ class RCScriptedPolicy(Policy):
         except Exception as exc:
             print(f"[rc-scripted] M24 re-observe failed: {exc}", flush=True)
             return False
-        matches = [p for p in scene.parts if p.part_id == "bolt_m24x70"
+        pid = getattr(getattr(w._parts.get(name), "part", None), "part_id", "bolt_m24x70")
+        matches = [p for p in scene.parts if p.part_id == pid
                    and np.linalg.norm(p.position[:2] - prior) < 0.10]
         if len(matches) != 1:
             return False
