@@ -1,0 +1,39 @@
+hx_two_bolts_m16_m24: 1/64 paired seeds
+  0.45 score 85.5900, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.444051 s31, p99.9 0.443693; worst s31 +0.00, Q tail 0
+  0.48 score 85.5900, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.444051 s31, p99.9 0.443693; worst s31 +0.00, Q tail 0
+  0.50 score 85.5900, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.444051 s31, p99.9 0.443693; worst s31 +0.00, Q tail 0
+  0.52 score 85.5900, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.444051 s31, p99.9 0.443693; worst s31 +0.00, Q tail 0
+var_bolt_through_washer: 1/64 paired seeds
+  0.45 score 90.5600, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.449279 s31, p99.9 0.448882; worst s31 +0.00, Q tail 0
+  0.48 score 90.5600, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ -0.000000; unfinished 0, stops 0, tool0 max 0.449276 s31, p99.9 0.448878; worst s31 +0.00, Q tail 1
+  0.50 score 90.5600, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ -0.000000; unfinished 0, stops 0, tool0 max 0.449276 s31, p99.9 0.448878; worst s31 +0.00, Q tail 1
+  0.52 score 90.5600, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ -0.000000; unfinished 0, stops 0, tool0 max 0.449276 s31, p99.9 0.448878; worst s31 +0.00, Q tail 1
+var_washer_on_bolt: 1/64 paired seeds
+  0.45 score 109.3400, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.447119 s31, p99.9 0.447054; worst s31 +0.00, Q tail 0
+  0.48 score 109.3400, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.451727 s31, p99.9 0.451595; worst s31 +0.00, Q tail 0
+  0.50 score 109.3400, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.451727 s31, p99.9 0.451595; worst s31 +0.00, Q tail 0
+  0.52 score 109.3400, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.451727 s31, p99.9 0.451595; worst s31 +0.00, Q tail 0
+bolt_to_tray: 1/32 paired seeds
+  0.45 score 107.6300, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.443911 s31, p99.9 0.443734; worst s31 +0.00, Q tail 0
+  0.48 score 107.6300, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.443911 s31, p99.9 0.443734; worst s31 +0.00, Q tail 0
+  0.50 score 107.6300, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.443911 s31, p99.9 0.443734; worst s31 +0.00, Q tail 0
+  0.52 score 107.6300, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.443911 s31, p99.9 0.443734; worst s31 +0.00, Q tail 0
+bolt_and_nut_to_fixture: 1/36 paired seeds
+  0.45 score 88.7400, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.440872 s31, p99.9 0.438951; worst s31 +0.00, Q tail 0
+  0.48 score 88.7400, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.440872 s31, p99.9 0.438951; worst s31 +0.00, Q tail 0
+  0.50 score 88.7400, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.440872 s31, p99.9 0.438951; worst s31 +0.00, Q tail 0
+  0.52 score 88.7400, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.440872 s31, p99.9 0.438951; worst s31 +0.00, Q tail 0
+var_bolt_m16_tray: 1/32 paired seeds
+  0.45 score 108.5800, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.451289 s31, p99.9 0.450694; worst s31 +0.00, Q tail 0
+  0.48 score 108.7100, Δ +0.1300 ± n/a, up/down/tie 1/0/0, Δ steps -1.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.451279 s31, p99.9 0.450685; worst s31 +0.13, Q tail 0
+  0.50 score 108.7100, Δ +0.1300 ± n/a, up/down/tie 1/0/0, Δ steps -1.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.451279 s31, p99.9 0.450685; worst s31 +0.13, Q tail 0
+  0.52 score 108.7100, Δ +0.1300 ± n/a, up/down/tie 1/0/0, Δ steps -1.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.451279 s31, p99.9 0.450685; worst s31 +0.13, Q tail 0
+var_bolt_m30_tray_standing: 1/32 paired seeds
+  0.45 score 105.6900, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.434038 s31, p99.9 0.433880; worst s31 +0.00, Q tail 0
+  0.48 score 105.6900, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.434038 s31, p99.9 0.433880; worst s31 +0.00, Q tail 0
+  0.50 score 105.6900, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.434038 s31, p99.9 0.433880; worst s31 +0.00, Q tail 0
+  0.52 score 105.6900, Δ +0.0000 ± n/a, up/down/tie 0/0/1, Δ steps +0.000 (transit +0.000), ΔQ +0.000000; unfinished 0, stops 0, tool0 max 0.434038 s31, p99.9 0.433880; worst s31 +0.00, Q tail 0
+validated same-container quartets: 7/324
+0.48 observed gate blockers [('hx_two_bolts_m16_m24', ['score']), ('var_bolt_through_washer', ['score', 'Q']), ('var_washer_on_bolt', ['score']), ('bolt_to_tray', ['score']), ('bolt_and_nut_to_fixture', ['score']), ('var_bolt_m30_tray_standing', ['score'])]
+0.50 observed gate blockers [('hx_two_bolts_m16_m24', ['score']), ('var_bolt_through_washer', ['score', 'Q']), ('var_washer_on_bolt', ['score']), ('bolt_to_tray', ['score']), ('bolt_and_nut_to_fixture', ['score']), ('var_bolt_m30_tray_standing', ['score'])]
+0.52 observed gate blockers [('hx_two_bolts_m16_m24', ['score']), ('var_bolt_through_washer', ['score', 'Q']), ('var_washer_on_bolt', ['score']), ('bolt_to_tray', ['score']), ('bolt_and_nut_to_fixture', ['score']), ('var_bolt_m30_tray_standing', ['score'])]
