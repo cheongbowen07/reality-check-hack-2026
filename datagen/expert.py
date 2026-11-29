@@ -462,7 +462,7 @@ def _hidden_sim_here(kind: str) -> bool:
     """A hidden task in SIMULATION only (perception says not the real cell) and `kind` in RC_SIM_HIDDEN."""
     if not _speedups_here() or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook,trayclose").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook,trayclose,traynext").split(",")}
 
 
 def _place_look_hold(tray: bool) -> int:
@@ -1667,7 +1667,14 @@ class Expert:
                     p_part, R_part = p_part + shift, Rz @ R_part
                     R_t = R_part @ R_in.T
                     p_t = p_part - R_t @ o_in
-                    yield from self._move(p_t + UP * above, R_t, speed=0.10, fine=True)
+                    # OPT-IN ONLY (not in the RC_SIM_HIDDEN default): hidden tray in sim, a correction under 15 mm
+                    # needs no move of its own at the hover; the descent below goes to the corrected pose.
+                    # traynocorr = lying/flat parts (oracle+2 mm jitter tail: sim_tray_two s1 -9.2, lying B30 missed
+                    # the latch), traynocorrst = standing tray goals only (M16 standing +0.18..+0.30)
+                    if not (tray is not None and self._tray_goal and float(np.linalg.norm(shift)) < 0.015 and (
+                            (getattr(self, "_tray_pkg", False) and _hidden_sim_here("traynocorr"))
+                            or (not getattr(self, "_tray_pkg", False) and _hidden_sim_here("traynocorrst")))):
+                        yield from self._move(p_t + UP * above, R_t, speed=0.10, fine=True)
         if quick_drop:
             yield from self._move(p_t, R_t, speed=0.20, fine=True)
         elif self.fast and self._tray_goal and _tray_knob("RC_TRAY_DESCENT", "0") == "1":
@@ -1691,6 +1698,12 @@ class Expert:
             rel_steps = int(self._rel_steps_override)
         if quick_drop:
             rel_steps = min(rel_steps, int(os.environ.get("RC_TOPPLE_RELEASE", "4")))
+        # hidden tray in sim, a lying/flat part that is not the last goal: a short release and no retreat (the
+        # next pick's transit climbs from here anyway) (traynext)
+        tray_next = (tray is not None and not quick_drop and getattr(self, "_tray_next", False)
+                     and _hidden_sim_here("traynext"))
+        if tray_next:
+            rel_steps = min(rel_steps, int(os.environ.get("RC_TRAYNEXT_RELEASE", "3")))
         yield from self._set_grip(cmd_for_gap(gap), steps=rel_steps)
         hook = getattr(self.env, "on_release", None)
         if hook is not None:
@@ -1699,6 +1712,8 @@ class Expert:
         self.carry = 1.0
         if getattr(self, "_no_retreat", False):
             return  # the caller moves the open gripper itself (M24 head press)
+        if tray_next and os.environ.get("RC_TRAYNEXT_RETREAT", "0") != "1":
+            return
         # Back off along the approach when it is near vertical; with a tilted tool go straight up
         # instead (backing out along a tilted approach can carry the wrist out of the safety box).
         away = -R_t[:, 2] if R_t[2, 2] < -0.94 else UP
@@ -1809,16 +1824,20 @@ class Expert:
         # a bolt to stand on its head in the tray has a tilt measure, so the pick package skips it
         self._tray_pkg = self._tray_goal and getattr(goal, "pose", "") != "standing" and (
             _speedups_here() or _pub_tray_sim())
+        goals = list(self.env.task.goals)
+        self._tray_next = self._tray_pkg and bool(goals) and goal is not goals[-1]
         if self._tray_goal and os.environ.get("RC_TRAY_FAST_NUTS", "1") != "1" and \
                 goal.part in self.env._parts and self.part(goal.part).shape == "nut":
             # a heavy nut still swinging from the quicker carry when the fingers open spikes the TCP contact force
             # (sim_same_kind_split M36-to-tray, s3 261 N / s19 283 N): nuts keep the old tray timing
             self._tray_goal = False
+            self._tray_next = False
         try:
             yield from self._achieve_goal(goal, slot, slots)
         finally:
             self._tray_goal = False
             self._tray_pkg = False
+            self._tray_next = False
 
     def _achieve_goal(self, goal, slot: int, slots: int) -> Iterator[JointDelta]:
         name = goal.part
