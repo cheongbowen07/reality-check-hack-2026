@@ -323,6 +323,24 @@ def _h4fast(env, key: str) -> bool:
     return _bolts_plan(env)
 
 
+def _wob_key(key: str) -> bool:
+    """RC_WOB_STEPS (comma list, 'all', or 'off'): step savings for a washer onto a standing bolt (H3) only, active
+    while Expert._washer_onto_bolt runs (TASK_SCOPE["wob"], set there for hidden tasks in SIMULATION only). Keys:
+    close8 (the washer close takes 8 steps, not 14), liftfast (the 0.25 m/s quick-grasp lift, not 0.15), lift (lift
+    RC_WOB_LIFT, default 5 cm, not 10: the carry climbs to transit height anyway), transit (the empty-handed transit
+    to the washer planned at RC_WOB_TRANSIT_SPEED, default 1.0 m/s, not 0.5; the stream still caps the flange at
+    0.445 m/s, so this only shortens the min-jerk ramps). Oracle, sim gate, RC_SAFETY_STOP=enforce, s0-95: M30
+    +2.53/rep (125.9 -> 107.3 steps, Q 1.0 kept, 47/48 up, worst -1.15 on a seed already below Q 1), M24 +3.67,
+    0 fails / stops. Not kept: lifthold (M30 tails -3.6 / -4.6), carry speed (M24 -32.7 tail), quicker settle
+    checks (M30 -20), a two-stage pick descent (M30 -0.7), the carried transit retimed (M24 -12.9 tail)."""
+    if TASK_SCOPE.get("wob") is not True or not _speedups_here() or TASK_SCOPE.get("sim_cam") is not True:
+        return False
+    v = os.environ.get("RC_WOB_STEPS", "close8,liftfast,lift,transit").strip().lower()
+    if v in ("", "0", "off", "none"):
+        return False
+    return v in ("1", "all") or key in {x.strip() for x in v.split(",")}
+
+
 def _m24_hp_safe_fallback() -> bool:
     return os.environ.get("RC_M24_HP_SAFE_FALLBACK", "1") == "1"
 
@@ -1066,6 +1084,8 @@ class Expert:
     def _plan_transit(self, pos, R, z, q):
         p0, _ = self.ik.fk(q)
         speed = float(_tray_knob("RC_TRAY_TRANSIT_SPEED", "0.50")) if self._tray_goal else 0.5
+        if self.grip >= 0.85 and _wob_key("transit"):  # empty-handed transit to the washer (H3, sim only)
+            speed = float(os.environ.get("RC_WOB_TRANSIT_SPEED", "1.0"))
         return self._plan_path([np.array([p0[0], p0[1], max(z, p0[2])]),
                                 np.array([pos[0], pos[1], max(z, pos[2])]), pos], R, speed=speed, q_start=q)
 
@@ -1394,7 +1414,8 @@ class Expert:
                 # hidden tasks in SIMULATION only ('close8' in RC_SIM_HIDDEN): the plain close takes 8 steps, not 14 (the
                 # sim fingers reach the part in ~6). Camera, measure mode, on the 09:22 tree, s0-31: washer onto a
                 # standing M30 +2.0, M30 through washer +1.0, M16 standing to tray +0.65, two bolts to tray +0.35, 0 stops.
-                close_def = "8" if _hidden_sim_here("close8") and _close8_scope(self.env) else "14"
+                close_def = "8" if ((_hidden_sim_here("close8") and _close8_scope(self.env))
+                                    or _wob_key("close8")) else "14"
                 steps = int(os.environ.get("RC_CLOSE_QUICK", "9")) if quick else int(os.environ.get("RC_CLOSE_STEPS", close_def))
                 if _real_grip():
                     # the real fingers travel ~5 mm per step: 35 mm to the part is ~7 steps
@@ -1412,8 +1433,10 @@ class Expert:
         if self._tray_goal and _tray_knob("RC_TRAY_LIFT", ""):
             lift = min(lift, float(_tray_knob("RC_TRAY_LIFT", "")))  # the carry goes on straight up anyway
         pub_tray = self._tray_goal and _pub_tray_sim()
-        yield from self._move(p + UP * lift, R, speed=(0.35 if quick else 0.25) if pub_tray else (0.25 if quick else 0.15),
-                              fine=True)
+        if _wob_key("lift"):
+            lift = min(lift, float(os.environ.get("RC_WOB_LIFT", "0.05")))
+        yield from self._move(p + UP * lift, R, speed=(0.35 if quick else 0.25) if pub_tray else (
+            0.25 if (quick or _wob_key("liftfast")) else 0.15), fine=True)
         nohold = getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "nohold")
         yield from self._hold(0 if (pub_tray or nohold or _h4fast(self.env, "lifthold")) else int(os.environ.get("RC_LIFT_HOLD", "3")))
         yield SYNC
@@ -2332,6 +2355,14 @@ class Expert:
     def _washer_onto_bolt(self, name: str, bolt: str):
         """Washer around the shank of a bolt standing on its head: centre it over the shank top, let it
         slide down onto the head."""
+        # Hidden tasks, SIMULATION only: the RC_WOB_STEPS step savings (see _wob_key) apply inside this path only.
+        TASK_SCOPE["wob"] = bool(_speedups_here() and TASK_SCOPE.get("sim_cam") is True)
+        try:
+            yield from self._washer_onto_bolt_inner(name, bolt)
+        finally:
+            TASK_SCOPE["wob"] = False
+
+    def _washer_onto_bolt_inner(self, name: str, bolt: str):
         part = self.part(name)
         pos, rot = self.pose(name)
         _, R0 = self.tcp()
