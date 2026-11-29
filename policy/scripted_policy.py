@@ -214,6 +214,7 @@ class RCScriptedPolicy(Policy):
             self.world.refine_fixture = self._refine_fixture
         from policy.safety import SafetyLimits
         self.safety = SafetyLimits()  # last line of defence against protective stops (SAFETY.md)
+        self._base_tcp_speed = self.safety.max_speed
         self.expert = Expert(self.world, vary=False, speed=float(os.environ.get("RC_SPEED", "1.0")),
                              fast=os.environ.get("RC_FAST", "1") == "1")  # fast transits on by default
         self.chunk = max(1, min(16, CHUNK))
@@ -233,6 +234,8 @@ class RCScriptedPolicy(Policy):
         from datagen import expert as _expert
         _expert.TASK_SCOPE["task_id"] = str(obs.get("task_id", "") or "")  # speed-ups: hidden tasks only
         _expert.TASK_SCOPE["sim_cam"] = False  # set after perception decides real vs sim (_plan_scene)
+        _expert.TASK_SCOPE["sim_tcp_plan"] = False
+        self.safety.max_speed = self._base_tcp_speed
         _expert.TASK_SCOPE["real_grip"] = False  # real-cell gripper thresholds (_plan_scene, expert._real_grip)
         _expert.TASK_SCOPE["m30_bolt"] = False  # sticky per episode: an M30 bolt was seen (expert._step_limit)
         _expert.TASK_SCOPE["wob"] = False  # set only while a washer goes onto a standing bolt (expert._wob_key)
@@ -314,6 +317,14 @@ class RCScriptedPolicy(Policy):
                 and os.environ.get("RC_REAL_FIX_GUARD", "1") == "1"):
             goals = _real_fixture_guard(goals, scene.parts, part_ids, w, only_unmet)
         w.task.goals = goals
+        if not only_unmet:
+            _expert.TASK_SCOPE["sim_tcp_plan"] = (
+                _expert.TASK_SCOPE["sim_cam"] is True and _expert._sim_tcp_plan(w)
+            )
+        transit_speed = _expert._sim_tcp_speed()
+        self.safety.max_speed = (transit_speed + 0.005
+                                 if transit_speed is not None and "RC_MAX_TCP_SPEED" not in os.environ
+                                 else self._base_tcp_speed)
         self.goals = goals
         print(f"[rc-scripted] episode {obs['episode_id']} step {obs['step']}: {len(scene.parts)} parts, goals "
               f"{[(g.part, g.seat, g.on) for g in goals]}", flush=True)
