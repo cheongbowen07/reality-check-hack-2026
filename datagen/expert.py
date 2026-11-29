@@ -82,6 +82,25 @@ def _speedups_here() -> bool:
     return bool(tid) and tid not in PUBLIC_TASK_IDS
 
 
+def _nut_inhand_shift(env, name: str, part) -> None:
+    """The sim 2F-140's pads sit off the TCP along tool +Y (right pad +9.85 mm, left -8.63 mm at equal driver
+    angles), so a gripped part ends about +0.68 mm along tool +Y of the pose the world model froze at the
+    grasp (world.on_grasp). Before a nut goes into its hex pocket, add that to the held offset (site frame =
+    tool frame). Hidden tasks only (_speedups_here): the real gripper is symmetric and the public tasks run
+    on the real arm. RC_NUT_INHAND_Y_MM (default 0.68; 0 = off), RC_NUT_INHAND_PARTS (default all nuts, or
+    a comma list of part ids, e.g. nut_m30). A true-pose env (no 3-tuple `held`) is left alone."""
+    v = os.environ.get("RC_NUT_INHAND_Y_MM", "0.68").strip().lower()
+    parts = os.environ.get("RC_NUT_INHAND_PARTS", "all").strip().lower()
+    if v in ("", "0", "off") or not _speedups_here():
+        return
+    if parts != "all" and part.part_id not in {x.strip() for x in parts.split(",")}:
+        return
+    held = getattr(env, "held", None)
+    if not (isinstance(held, tuple) and len(held) == 3 and held[0] == name):
+        return
+    env.held = (held[0], held[1], np.asarray(held[2], float) + np.array([0.0, float(v) * 1e-3, 0.0]))
+
+
 def _tray_knob(name: str, off: str) -> str:
     if name in os.environ:
         return os.environ[name]
@@ -1561,6 +1580,7 @@ class Expert:
         pos, rot = self.pose(name)
         R, centre_depth = self._nut_pocket_grasp(part, seat, pos, rot)
         yield from self._pick(name, R, pos, part.across_flats, depth=centre_depth)
+        _nut_inhand_shift(self.env, name, part)
         _, Rp = self.pose(name)
         # Seated: flats on the pocket's (60° symmetry), centred, bottom just above the floor.
         _, q_seat = self.env.seated_pose(_Goal(name, seat.seat_id))
