@@ -162,7 +162,8 @@ def _fix_sim(knob: str) -> str | None:
 # PREGRIP=0 -0.07 and FOLD_CORR -0.29 save steps but re-roll the nut_m30 precision, so they stay off.
 # RC_FIX_TOPPLE_FAST "path,place" (05:00): camera, paired, s0-31 +0.31 (se 0.07), 0 unfinished/stops; on the likely
 # official fixture seeds 196/85/44/91 +0.43/+0.92/-0.26/+0.57, the no-topple seeds unchanged.
-_FIX_DEFAULTS = {"RC_FIX_LOOK_HOLD": "0", "RC_FIX_TOPPLE_FAST": "path,place,drop", "RC_FIX_SETTLE_SYNC": "1"}
+_FIX_DEFAULTS = {"RC_FIX_LOOK_HOLD": "0", "RC_FIX_TOPPLE_FAST": "path,place,drop", "RC_FIX_SETTLE_SYNC": "1",
+                "RC_FIX_NUT_INHAND_X_MM": "0.6"}
 
 
 def _nut_inhand_shift(env, name: str, part) -> None:
