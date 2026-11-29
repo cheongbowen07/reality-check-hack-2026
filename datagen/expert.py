@@ -282,7 +282,7 @@ def _close8_scope(env) -> bool:
     quick close ('close8') is allowed in: every goal a tray goal (official H2), a bolt through a washer (H1), or the
     two-bolt plan (_bolts_plan, H4). Anywhere else the close stays 14 steps: on the 35-task catalog the 8-step close
     lost up to 6 points on M30-bolt-into-hole scenes, and the official hidden task 3 is not identified."""
-    v = os.environ.get("RC_CLOSE8_SCOPE", "tray,btw,bolts").strip().lower()
+    v = os.environ.get("RC_CLOSE8_SCOPE", "tray,bolts").strip().lower()
     if v in ("1", "all"):
         return True
     if v in ("", "0", "off", "none") or env is None:
