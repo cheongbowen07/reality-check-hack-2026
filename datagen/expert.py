@@ -463,7 +463,7 @@ def _hidden_sim_here(kind: str) -> bool:
     """A hidden task in SIMULATION only (perception says not the real cell) and `kind` in RC_SIM_HIDDEN."""
     if not _speedups_here() or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook,trayclose,traypick,standpick").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook,trayclose,traypick,standpick,trayj6,traymerge").split(",")}
 
 
 def _hidden_tray_part(env, name: str) -> bool:
@@ -1266,6 +1266,29 @@ class Expert:
                 return result
         return None
 
+    def _j6_short(self, qs):
+        """Hidden tasks in SIMULATION only ("trayj6"): a tray carry whose wrist-3 turn is over half a turn ends at
+        the same tool pose one full wrist-3 turn the other way (a full turn is the same pose), the wrist-3 motion
+        scaled along the path so it turns the short way. The TCP and flange sit on the wrist-3 axis, so their
+        paths are unchanged; only the roll of the held part about the tool axis differs mid-carry."""
+        if not len(qs):
+            return qs
+        q0 = float(self.q[5])
+        d = float(qs[-1][5]) - q0
+        if abs(d) <= math.pi + 0.05:
+            return qs
+        d2 = d - math.copysign(2 * math.pi, d)
+        k = d2 / d
+        lim = float(self.ik.hi[5]) - 0.6
+        out = []
+        for q in qs:
+            q = np.array(q, float)
+            q[5] = q0 + (q[5] - q0) * k
+            if abs(q[5]) > lim:
+                return qs
+            out.append(q)
+        return out
+
     def _stream_tray_carry(self, qs, flange_speed):
         if _tray_knob("RC_TRAY_RETIME", "0") == "1":
             # continuous cap-time resampling (no half-speed ceil() sub-steps), at the transit cap
@@ -1708,6 +1731,9 @@ class Expert:
             yield from self._move(hover, R_t, speed=0.10, fine=True)
         elif route is not None:
             qs, p_t, flange_speed, p_part, R_part, R_t = route
+            standing = any(g.part == name and getattr(g, "pose", "") == "standing" for g in self.env.task.goals)
+            if standing and _hidden_sim_here("trayj6"):
+                qs = self._j6_short(qs)
             yield from self._stream_tray_carry(qs, flange_speed)
         elif not transit:
             yield from self._move(hover, R_t, speed=0.20, fine=True)
@@ -1737,7 +1763,12 @@ class Expert:
                     # the latch), traynocorrst = standing tray goals only (M16 standing +0.18..+0.30)
                     if not (tray is not None and self._tray_goal and float(np.linalg.norm(shift)) < 0.015 and (
                             (getattr(self, "_tray_pkg", False) and _hidden_sim_here("traynocorr"))
-                            or (not getattr(self, "_tray_pkg", False) and _hidden_sim_here("traynocorrst")))):
+                            or (not getattr(self, "_tray_pkg", False) and _hidden_sim_here("traynocorrst")))) and not (
+                            # 'traymerge' (default on): a standing tray goal reached by the tray carry folds the hover
+                            # correction into the 2 cm standing descent below (oracle: -2 steps per carry rep, Q unchanged)
+                            route is not None and tray is not None and self._tray_goal and above <= 0.021
+                            and any(g.part == name and getattr(g, "pose", "") == "standing" for g in self.env.task.goals)
+                            and _hidden_sim_here("traymerge")):
                         yield from self._move(p_t + UP * above, R_t, speed=0.10, fine=True)
         if quick_drop:
             yield from self._move(p_t, R_t, speed=0.20, fine=True)
