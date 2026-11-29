@@ -170,7 +170,8 @@ def _fix_has(knob: str, key: str) -> bool:
 _FIX_DEFAULTS = {"RC_FIX_LOOK_HOLD": "0", "RC_FIX_TOPPLE_FAST": "path,place,drop,quick16", "RC_FIX_SETTLE_SYNC": "1",
                 "RC_FIX_NUT_INHAND_X_MM": "0.6", "RC_FIX_PRESS": "retime,noup", "RC_FIX_TPICK": "nosettle,nohold,close5",
                 "RC_FIX_PICKROT": "1.0",
-                "RC_FIX_PREGRIP": "0", "RC_FIX_CLOSE": "close8,quick7", "RC_FIX_FRESH": "look", "RC_FIX_PUSH_HOLD": "6"}
+                "RC_FIX_PREGRIP": "0", "RC_FIX_CLOSE": "close8,quick7", "RC_FIX_FRESH": "look", "RC_FIX_PUSH_HOLD": "6",
+                 "RC_FIX_LATE": "nut"}
 # Topple cuts (29 Nov, A100 camera, measure mode, paired same-container s0-63 on 8d36ed2, each alone): RC_FIX_TPICK
 # "nohold,close5" (no lift hold and a 5-step close on a topple's own grasp) +0.06 (se 0.06, 23 up / 2 down, -1.8
 # steps); RC_FIX_FRESH "look" (the 0-step look hold also for a part that just toppled) with RC_FIX_PUSH_HOLD 6 (the
@@ -1888,6 +1889,12 @@ class Expert:
         toppled = []
         for i, goal in enumerate(goals):
             kind = self._needs_topple(goal)
+            if kind == "nut" and i > 0 and _fix_has("RC_FIX_LATE", "nut") and self._nut_push_plan(goal.part) is None:
+                # put over (pick, tilt, drop) just before its own pick in _achieve: the gripper is then next to it.
+                # A nut that can be pushed over stays up-front: the late push was 17-36 steps slower on 5 of 5
+                # seeds with no bolt topple, and after a bolt topple it cost precision on seed 1 (Q 0.89, twice).
+                self._late_topple = getattr(self, "_late_topple", set()) | {goal.part}
+                continue
             if kind == "bolt":
                 yield from self._topple_bolt(goal.part, observe=False)
             elif kind == "nut":
@@ -1914,6 +1921,15 @@ class Expert:
         p, R = self.tcp()
         yield from self._move(np.array([p[0], p[1], max(p[2], 0.32)]), R, speed=0.25)
         yield from self._hold(40)  # the env ends the episode once the success hold is met
+
+    def _topple_late(self, name, topple):
+        """A topple inside _achieve. One that _script left for here (RC_FIX_LATE, fixture task in simulation): as
+        the up-front topple does, no separate look afterwards (the pick's own hover look finds the fallen part)."""
+        if name not in getattr(self, "_late_topple", ()) or getattr(self.env, "refine_part", None) is None:
+            yield from topple(name)
+            return
+        yield from topple(name, observe=False)
+        self._fresh_topple = getattr(self, "_fresh_topple", set()) | {name}
 
     def _needs_topple(self, goal) -> str | None:
         """'bolt' / 'nut' if the goal's part must first be put down lying / flat, else None."""
@@ -1978,7 +1994,7 @@ class Expert:
                     yield from self._bolt_lying_to_tray(name, goal, slot, slots)
             elif seat.kind == "hole_vertical":
                 if state != "lying":
-                    yield from self._topple_bolt(name)
+                    yield from self._topple_late(name, self._topple_bolt)
                     pos, rot = self.pose(name)
                     if abs(rot[2, 0]) > 0.6:
                         raise ExpertFail("bolt did not fall over")
@@ -1991,7 +2007,7 @@ class Expert:
                 yield from (self._flat_to_tray(name, goal, slot, slots) if flat else self._nut_edge_to_tray(name, goal, slot, slots))
             elif seat.kind == "hex_pocket":
                 if not flat:
-                    yield from self._topple_nut(name)
+                    yield from self._topple_late(name, self._topple_nut)
                     if abs(self.pose(name)[1][2, 2]) < 0.8:
                         raise ExpertFail("nut did not fall flat")
                 yield from self._nut_to_pocket(name, seat)
