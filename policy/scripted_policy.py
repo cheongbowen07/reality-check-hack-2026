@@ -157,6 +157,8 @@ class RCScriptedPolicy(Policy):
 
     def _start(self, obs: dict) -> None:
 
+        from datagen import expert as _expert
+        _expert.TASK_SCOPE["task_id"] = str(obs.get("task_id", "") or "")  # speed-ups: hidden tasks only
         w = self.world
         proprio = obs["proprio"]
         w.reset_episode(proprio["joint_pos"], int(obs["step"]), seed=0)

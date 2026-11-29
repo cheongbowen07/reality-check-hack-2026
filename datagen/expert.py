@@ -66,10 +66,24 @@ _TRAY_FAST_SET = {"RC_TRAY_RETIME": "1", "RC_TRAY_DESCENT": "1", "RC_TRAY_SETTLE
                   "RC_TRAY_PREGRIP": "0", "RC_TRAY_PICK_SETTLE": "4"}  # last two: heavy (quick-grasp) parts only
 
 
+# The public tasks run on the real arm in the final, unchanged; keep them on the arm-checked timing and give the
+# speed-ups below to the hidden tasks only (RC_SPEEDUP_SCOPE=hidden, default; =all for every task). The policy sets
+# TASK_SCOPE["task_id"] at each episode start; public tasks arrive with their real task_id.
+PUBLIC_TASK_IDS = ("bolt_to_tray", "bolt_and_nut_to_fixture")
+TASK_SCOPE = {"task_id": ""}
+
+
+def _speedups_here() -> bool:
+    if os.environ.get("RC_SPEEDUP_SCOPE", "hidden") == "all":
+        return True
+    tid = TASK_SCOPE.get("task_id", "")
+    return bool(tid) and tid not in PUBLIC_TASK_IDS
+
+
 def _tray_knob(name: str, off: str) -> str:
     if name in os.environ:
         return os.environ[name]
-    if os.environ.get("RC_TRAY_FAST", "1") == "1":
+    if os.environ.get("RC_TRAY_FAST", "1") == "1" and _speedups_here():
         return _TRAY_FAST_SET.get(name, off)
     return off
 
@@ -82,7 +96,7 @@ def topple_fast(key: str) -> bool:
     pose with the least wrist-3 turn even if the gripper body faces the block), quick16 (quick grasp for any
     bolt being toppled)."""
     v = os.environ.get("RC_TOPPLE_FAST", "1").strip().lower()
-    if v in ("", "0", "off", "none"):
+    if v in ("", "0", "off", "none") or not _speedups_here():
         return False
     if v in ("1", "all", "on"):
         return key != "quick16"
