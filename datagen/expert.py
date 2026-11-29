@@ -1433,7 +1433,8 @@ class Expert:
         # (true poses, washer_over_bore m24/m30 seeds 6, 8, 9: over the 5 mm tolerance), and a re-plan
         # tolerance >= 5 mm then reads the miss as seated and the episode runs to the step limit.
         z = seat.top_z + 0.5 * part.thickness + 0.001
-        if os.environ.get("RC_WASHER_RAMP_REL", "0") == "1":
+        bolt_through = any(g.on == name for g in self.env.task.goals)
+        if os.environ.get("RC_WASHER_RAMP_REL", "0") == "1" and not bolt_through:
             # Two-stage ramped release: unclamp +1 mm first so the ring drops flat onto the fixture without
             # four-bar-arc fling, then ramp open to +6 mm over 4 steps + 2-step hold before straight lift.
             yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
