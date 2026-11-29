@@ -463,7 +463,14 @@ def _hidden_sim_here(kind: str) -> bool:
     """A hidden task in SIMULATION only (perception says not the real cell) and `kind` in RC_SIM_HIDDEN."""
     if not _speedups_here() or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook,trayclose").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook,trayclose,traypick").split(",")}
+
+
+def _hidden_tray_part(env, name: str) -> bool:
+    """Hidden tray goal in SIMULATION only ('traypick' in RC_SIM_HIDDEN) for bolts only (nuts and washers keep base)."""
+    if not _hidden_sim_here("traypick") or env is None or name not in getattr(env, "_parts", {}):
+        return False
+    return getattr(env._parts[name].part, "shape", "") == "bolt"
 
 
 def _place_look_hold(tray: bool) -> int:
@@ -1387,6 +1394,9 @@ class Expert:
             if self._rot_end is None and _fix_sim("RC_FIX_PICKROT") is not None:
                 # public fixture in SIMULATION only: the same empty-handed pick-turn timing as two-bolt plans
                 self._rot_end = min(1.0, max(0.7, float(_fix_sim("RC_FIX_PICKROT"))))
+            if self._rot_end is None and self._tray_goal and _hidden_tray_part(self.env, name):
+                v = os.environ.get("RC_TRAY_PICK_ROT_END", "1.0").strip().lower()
+                self._rot_end = None if v in ("", "off", "none") else min(1.0, max(0.7, float(v)))
             try:
                 yield from self._transit(pre, R)
             finally:
@@ -1412,6 +1422,8 @@ class Expert:
                 lh = _fix_sim("RC_FIX_LOOK_HOLD")
                 if lh is None and (_h4fast(self.env, "lookhold") or _btw_key("lookhold")):
                     lh = "0"
+                if lh is None and self._tray_goal and _hidden_tray_part(self.env, name):
+                    lh = os.environ.get("RC_TRAY_PICK_LOOK_HOLD", "0")
                 if lh is not None and not (attempt or name in getattr(self, "_fresh_topple", set())):
                     yield from self._hold(int(lh))
                 else:
@@ -1493,6 +1505,11 @@ class Expert:
         if self._tray_goal and _tray_knob("RC_TRAY_LIFT", ""):
             lift = min(lift, float(_tray_knob("RC_TRAY_LIFT", "")))  # the carry goes on straight up anyway
         pub_tray = self._tray_goal and _pub_tray_sim()
+        h_tray_nohold = (
+            self._tray_goal
+            and _hidden_tray_part(self.env, name)
+            and os.environ.get("RC_TRAY_LIFT_HOLD", "0") == "0"
+        )
         if _wob_key("lift") or _btw_key("wlift"):
             lift = min(lift, float(os.environ.get("RC_WOB_LIFT", "0.05")))
         quick_lift = quick or (_h4fast(self.env, "quicklift") and os.environ.get("RC_H4_QUICK_LIFT", "0") == "1")
@@ -1500,7 +1517,7 @@ class Expert:
             0.25 if (quick_lift or _wob_key("liftfast") or _btw_key("wliftfast")) else 0.15), fine=True)
         # public fixture in SIMULATION only: RC_FIX_PICK "nohold" (off by default) drops the 3-step hold after every pick
         nohold = (getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "nohold")) or _fix_has("RC_FIX_PICK", "nohold")
-        yield from self._hold(0 if (pub_tray or nohold or _h4fast(self.env, "lifthold")) else int(os.environ.get("RC_LIFT_HOLD", "3")))
+        yield from self._hold(0 if (pub_tray or h_tray_nohold or nohold or _h4fast(self.env, "lifthold")) else int(os.environ.get("RC_LIFT_HOLD", "3")))
         yield SYNC
         check = getattr(self.env, "grasp_ok", None)
         if check is not None:
@@ -1694,8 +1711,15 @@ class Expert:
             # no 2 cm up-and-back when the hover is at or under 2 cm (a washer lets go from the hover itself)
             if float(self.tcp()[0][2] - p_t[2]) > 0.021:
                 yield from self._move(p_t + UP * 0.02, R_t, speed=0.20, fine=True)
-            # public tray in sim: let the bolt go 2 cm over its tray pose (any pose in the tray counts)
-            if not (tray is not None and _pub_tray_sim()) and (
+            # public/hidden tray in sim: let non-standing, non-M30 bolts and washers go 2 cm over the tray pose
+            h_tray_airdrop = (
+                tray is not None
+                and getattr(self, "_tray_pkg", False)
+                and _hidden_tray_part(self.env, name)
+                and os.environ.get("RC_TRAY_AIRDROP", "1") == "1"
+                and not self.part(name).part_id.startswith("bolt_m30")
+            )
+            if not ((tray is not None and _pub_tray_sim()) or h_tray_airdrop) and (
                     float(np.linalg.norm(self.tcp()[0] - p_t)) > 0.001 or rot_angle(R_t, self.tcp()[1]) > 0.01):
                 yield from self._move(p_t, R_t, speed=float(_tray_knob("RC_TRAY_LAST_SPEED", "0.06")), fine=True)
         elif self.fast:
