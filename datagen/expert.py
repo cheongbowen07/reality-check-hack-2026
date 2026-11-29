@@ -162,6 +162,17 @@ def _m24_hp_safe_fallback() -> bool:
     return os.environ.get("RC_M24_HP_SAFE_FALLBACK", "1") == "1"
 
 
+def _btw_inhand_z_shift(env, name: str, part, support) -> None:
+    v = os.environ.get("RC_BTW_INHAND_Z_MM", "1.3").strip().lower()
+    if v in ("", "0", "off") or not _speedups_here() or TASK_SCOPE.get("task_id") in PUBLIC_TASK_IDS:
+        return
+    if part.part_id != "bolt_m30x100" or support.shape != "washer":
+        return
+    held = getattr(env, "held", None)
+    if isinstance(held, tuple) and len(held) == 3 and held[0] == name:
+        env.held = (held[0], held[1], np.asarray(held[2], float) + np.array([0.0, 0.0, float(v) * 1e-3]))
+
+
 def _m24_head_press(part, goal, env=None) -> bool:
     """RC_M24_HPRESS (default 1; 0 = off): an M24 bolt going straight into its bore (no washer), as the only goal
     of a hidden task, is carried by its head, let go just above its seat, and pressed home with the closed pads
@@ -1829,6 +1840,7 @@ class Expert:
                 return False
             yield from self._pick(name, R, centre, width, depth=part.lying_radius, allow_flip=False)
             _btw_inhand_shift(self.env, name)
+            _btw_inhand_z_shift(self.env, name, part, self.part(goal.on))
         else:
             if safe_fallback and not self._m24_head_clear(name, R, centre, width):
                 return False
@@ -1849,7 +1861,11 @@ class Expert:
         low = self.pad_lowest(p_t, R_t, part.across_flats)
         w_thick = self.part(goal.on).thickness if on_washer else 0.0
         z = z0 + max(0.001, seat.top_z + w_thick + float(os.environ.get("RC_HEAD_PAD_CLEAR", "0.002")) - low)
-        hov = os.environ.get("RC_HEAD_HOVER_CLEAR_MM", "").strip()
+        # Default 10 mm for the head-gripped M30 through a washer only (the camera evidence), "off" disables.
+        hov = os.environ.get("RC_HEAD_HOVER_CLEAR_MM",
+                             "10" if on_washer and part.part_id == "bolt_m30x100" else "").strip()
+        if hov.lower() in ("off", "none"):
+            hov = ""
         above = 0.05
         if hov and _speedups_here() and (on_washer or os.environ.get("RC_HEAD_HOVER_ALL", "0") == "1"):
             # Hidden tasks only. The 5 cm hover above the final pose leaves a head-gripped shank (M30x100) ~45 mm

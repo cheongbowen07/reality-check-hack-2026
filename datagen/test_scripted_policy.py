@@ -13,8 +13,10 @@ from __future__ import annotations
 import argparse
 import collections
 import math
+import os
 import time
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -208,6 +210,37 @@ def test_m24_press_does_not_reparse_a_failed_target():
     action = pol.act({"episode_id": "m24", "proprio": {}})
     assert pol._done
     assert action == {"type": "joint_delta", "values": [0.0] * 6, "gripper": 1.0}
+
+
+def test_btw_inhand_z_hidden_m30_head_grip_only():
+    from datagen.expert import TASK_SCOPE, _btw_inhand_z_shift
+
+    bolt = SimpleNamespace(part_id="bolt_m30x100")
+    washer = SimpleNamespace(shape="washer")
+    held = ("bolt", np.eye(3), np.array([0.03, 0.00068, -0.005]))
+    world = SimpleNamespace(held=held)
+    with patch.dict(TASK_SCOPE, task_id="hidden"), patch.dict(os.environ, RC_SPEEDUP_SCOPE="hidden"):
+        with patch.dict(os.environ, RC_BTW_INHAND_Z_MM="off"):
+            _btw_inhand_z_shift(world, "bolt", bolt, washer)
+            assert world.held is held
+        with patch.dict(os.environ, RC_BTW_INHAND_Z_MM="2.3"):
+            for name, part, support in (
+                ("other", bolt, washer),
+                ("bolt", SimpleNamespace(part_id="bolt_m24x70"), washer),
+                ("bolt", bolt, SimpleNamespace(shape="nut")),
+            ):
+                _btw_inhand_z_shift(world, name, part, support)
+                assert world.held is held
+            with patch.dict(TASK_SCOPE, task_id="bolt_and_nut_to_fixture"):
+                with patch.dict(os.environ, RC_SPEEDUP_SCOPE="all"):
+                    _btw_inhand_z_shift(world, "bolt", bolt, washer)
+                    assert world.held is held
+            _btw_inhand_z_shift(world, "bolt", bolt, washer)
+            assert world.held[0] == held[0] and world.held[1] is held[1]
+            np.testing.assert_allclose(world.held[2], [0.03, 0.00068, -0.0027])
+            oracle = SimpleNamespace()
+            _btw_inhand_z_shift(oracle, "bolt", bolt, washer)
+            assert not hasattr(oracle, "held")
 
 
 def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> dict:
