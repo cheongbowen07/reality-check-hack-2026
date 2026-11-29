@@ -463,7 +463,7 @@ def _hidden_sim_here(kind: str) -> bool:
     """A hidden task in SIMULATION only (perception says not the real cell) and `kind` in RC_SIM_HIDDEN."""
     if not _speedups_here() or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook,trayclose,traypick").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook,trayclose,traypick,standpick").split(",")}
 
 
 def _hidden_tray_part(env, name: str) -> bool:
@@ -471,6 +471,22 @@ def _hidden_tray_part(env, name: str) -> bool:
     if not _hidden_sim_here("traypick") or env is None or name not in getattr(env, "_parts", {}):
         return False
     return getattr(env._parts[name].part, "shape", "") == "bolt"
+
+
+def _standpick(expert, key: str) -> bool:
+    """RC_STANDPICK (comma list or 'all'/'off'; default all): pick-side step savings while a bolt is being stood on
+    its head in the tray (goal pose 'standing', which _tray_pkg leaves out), hidden tasks in SIMULATION only
+    ('standpick' in RC_SIM_HIDDEN). Keys: quick (the lying M24/M30 pick at quick-grasp timing, as the leaning pick
+    already is), lookhold (no 3-step hold before the wrist re-look), corrskip (a sub-3 mm re-look correction rides
+    the descent), lifthold (no 3-step hold after the lift; the lying pick only: on a leaning pick it flips the
+    carry route to the plain transit and the release spikes the TCP force, s6 151 N, Q 0.90), approach2 (the
+    quick descent at 0.30 m/s to 2 cm above the grasp, as the _tray_pkg pick), closeset (the close starts with the grasp settle)."""
+    if not getattr(expert, "_stand_tray", False):
+        return False
+    v = os.environ.get("RC_STANDPICK", "all").strip().lower()
+    if v in ("", "0", "off", "none"):
+        return False
+    return v in ("1", "all") or key in {x.strip() for x in v.split(",")}
 
 
 def _place_look_hold(tray: bool) -> int:
@@ -1420,7 +1436,7 @@ class Expert:
                 # fix-sim (RC_FIX_LOOK_HOLD = steps, e.g. 0): the sim renders the images and reports joint_pos from
                 # one state, so a still arm buys nothing; a part that just toppled, or a retry, keeps the 3 steps
                 lh = _fix_sim("RC_FIX_LOOK_HOLD")
-                if lh is None and (_h4fast(self.env, "lookhold") or _btw_key("lookhold")):
+                if lh is None and (_h4fast(self.env, "lookhold") or _btw_key("lookhold") or _standpick(self, "lookhold")):
                     lh = "0"
                 if lh is None and self._tray_goal and _hidden_tray_part(self.env, name):
                     lh = os.environ.get("RC_TRAY_PICK_LOOK_HOLD", "0")
@@ -1445,7 +1461,8 @@ class Expert:
                     centre, R = _rigid_correct(centre, R, p0, R0, p1, R1, self.part(name).shape)
                     p = self.grasp_tcp(centre, R, width, depth, floor=floor)
                     pre_new = p - R[:, 2] * approach
-                    skip = (getattr(self, "_tray_pkg", False) and _tray_knob("RC_TRAY_CORR_SKIP", "0") == "1" and
+                    skip = (((getattr(self, "_tray_pkg", False) and _tray_knob("RC_TRAY_CORR_SKIP", "0") == "1")
+                             or _standpick(self, "corrskip")) and
                             float(np.linalg.norm(pre_new - self.tcp()[0])) < 0.003)
                     fold = _fix_sim("RC_FIX_FOLD_CORR")  # fix-sim: max shift in m (e.g. 0.01) that rides the descent
                     if fold is not None:
@@ -1461,14 +1478,27 @@ class Expert:
             # The grasp itself stays slow in every mode: small parts (the 9 g M16 bolt) are knocked or
             # dropped by a faster descent, a shorter close or a quicker lift.
             down = float(_tray_knob("RC_TRAY_GRASP_SPEED", "0.20")) if tray_quick else (0.20 if quick else 0.12)
-            if getattr(self, "_tray_pkg", False) and _tray_knob("RC_TRAY_APPROACH2", "0") == "1":
+            if (getattr(self, "_tray_pkg", False) and _tray_knob("RC_TRAY_APPROACH2", "0") == "1") or \
+                    (tray_quick and _standpick(self, "approach2")):
                 # two-phase descent: quick to 2 cm above the grasp, the usual speed for the last 2 cm
                 stop = p - R[:, 2] * 0.02
                 if float(np.linalg.norm(stop - self.tcp()[0])) > 0.005:
                     yield from self._move(stop, R, speed=float(_tray_knob("RC_TRAY_APPROACH2_SPEED", "0.30")), fine=True)
             yield from self._move(p, R, speed=down, fine=True)
+            # standing-tray quick pick ('closeset'): the fingers start closing as the arm settles at the grasp (they
+            # take ~6 steps to reach the part); the close then runs only what the settle did not already cover
+            early = 0
+            # (the lying pick, or a leaning/standing M24: closing on a standing M30 as the arm settles tipped it,
+            # sim_tray_stand_bolt s5 116 -> 416 steps, s8 Q 1 -> 0.96)
+            closeset = (tray_quick and not ramp and close_gap is None and _standpick(self, "closeset") and
+                        (getattr(self, "_stand_lying", False) or self.part(name).part_id == "bolt_m24x70"))
+            if closeset:
+                self.grip = 0.0
             if not (getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "nosettle")):
-                yield from self._settle(max_steps=int(_tray_knob("RC_TRAY_PICK_SETTLE", "25")) if tray_quick else 25)
+                for item in self._settle(max_steps=int(_tray_knob("RC_TRAY_PICK_SETTLE", "25")) if tray_quick else 25):
+                    if closeset and item is not SYNC:
+                        early += 1
+                    yield item
             z0 = self.pose(name)[0][2]
             target = 0.0 if close_gap is None else cmd_for_gap(close_gap)
             if ramp:  # close gradually so a thin ring seats against the pads before full force
@@ -1490,6 +1520,8 @@ class Expert:
                 if _real_grip():
                     # the real fingers travel ~5 mm per step: 35 mm to the part is ~7 steps
                     steps = max(steps, int(os.environ.get("RC_REAL_CLOSE_MIN", "12")))
+                if closeset:
+                    steps = max(int(os.environ.get("RC_STANDPICK_CLOSE_MIN", "3")), steps - early)
                 yield from self._set_grip(target, steps=steps)
             yield SYNC
             if not ramp:
@@ -1517,7 +1549,9 @@ class Expert:
             0.25 if (quick_lift or _wob_key("liftfast") or _btw_key("wliftfast")) else 0.15), fine=True)
         # public fixture in SIMULATION only: RC_FIX_PICK "nohold" (off by default) drops the 3-step hold after every pick
         nohold = (getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "nohold")) or _fix_has("RC_FIX_PICK", "nohold")
-        yield from self._hold(0 if (pub_tray or h_tray_nohold or nohold or _h4fast(self.env, "lifthold")) else int(os.environ.get("RC_LIFT_HOLD", "3")))
+        yield from self._hold(0 if (pub_tray or h_tray_nohold or nohold or _h4fast(self.env, "lifthold")
+                                   or (_standpick(self, "lifthold") and getattr(self, "_stand_lying", False)))
+                              else int(os.environ.get("RC_LIFT_HOLD", "3")))
         yield SYNC
         check = getattr(self.env, "grasp_ok", None)
         if check is not None:
@@ -1861,6 +1895,7 @@ class Expert:
         # a bolt to stand on its head in the tray has a tilt measure, so the pick package skips it
         self._tray_pkg = self._tray_goal and getattr(goal, "pose", "") != "standing" and (
             _speedups_here() or _pub_tray_sim())
+        self._stand_tray = self._tray_goal and getattr(goal, "pose", "") == "standing" and _hidden_sim_here("standpick")
         goals = list(self.env.task.goals)
         self._tray_next = self._tray_pkg and bool(goals) and goal is not goals[-1]
         if self._tray_goal and os.environ.get("RC_TRAY_FAST_NUTS", "1") != "1" and \
@@ -1874,6 +1909,7 @@ class Expert:
         finally:
             self._tray_goal = False
             self._tray_pkg = False
+            self._stand_tray = False
             self._tray_next = False
 
     def _achieve_goal(self, goal, slot: int, slots: int) -> Iterator[JointDelta]:
@@ -2469,7 +2505,11 @@ class Expert:
         """Lying bolt to stand on its head in the tray: grasp tilted toward the head, swing head-down."""
         part = self.part(name)
         R, centre, width = self._bolt_lying_grasp(name, tilt=-tilt)
-        yield from self._pick(name, R, centre, width)
+        self._stand_lying = True
+        try:
+            yield from self._pick(name, R, centre, width, quick=True if (_standpick(self, "quick") and part.part_id in QUICK_GRASP_PARTS) else None)
+        finally:
+            self._stand_lying = False
         seat = self.env.seats[goal.seat]
         p_goal, _ = self._tray_target(goal, slot, slots)
         _, Rp = self.pose(name)
