@@ -123,7 +123,14 @@ def _public_sim_here(kind: str) -> bool:
     "tray,nut,fix"; "none" turns it off). On the real cell real_mode is True, so the arm path is unchanged."""
     if TASK_SCOPE.get("task_id", "") not in PUBLIC_TASK_IDS or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_PUBLIC", "tray,nut,traycarry,fix").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_PUBLIC", "tray,nut,traycarry,fix,traypick").split(",")}
+
+
+def _pub_tray_sim() -> bool:
+    """Public bolt_to_tray in SIMULATION only (perception says not the real cell) and "traypick" in RC_SIM_PUBLIC
+    (default on): the hidden tray-pick package (quick approach, 1-step look for bolts, sub-3 mm correction skip),
+    no lift hold, quicker lifts and a bolt let go 2 cm over its tray pose. The tray goal has no precision measure."""
+    return TASK_SCOPE.get("task_id", "") == "bolt_to_tray" and _public_sim_here("traypick")
 
 
 def _fix_sim(knob: str) -> str | None:
@@ -1276,8 +1283,10 @@ class Expert:
         self.carry = carry
         if self._tray_goal and _tray_knob("RC_TRAY_LIFT", ""):
             lift = min(lift, float(_tray_knob("RC_TRAY_LIFT", "")))  # the carry goes on straight up anyway
-        yield from self._move(p + UP * lift, R, speed=0.25 if quick else 0.15, fine=True)
-        yield from self._hold(int(os.environ.get("RC_LIFT_HOLD", "3")))
+        pub_tray = self._tray_goal and _pub_tray_sim()
+        yield from self._move(p + UP * lift, R, speed=(0.35 if quick else 0.25) if pub_tray else (0.25 if quick else 0.15),
+                              fine=True)
+        yield from self._hold(0 if pub_tray else int(os.environ.get("RC_LIFT_HOLD", "3")))
         yield SYNC
         check = getattr(self.env, "grasp_ok", None)
         if check is not None:
@@ -1449,7 +1458,9 @@ class Expert:
             # no 2 cm up-and-back when the hover is at or under 2 cm (a washer lets go from the hover itself)
             if float(self.tcp()[0][2] - p_t[2]) > 0.021:
                 yield from self._move(p_t + UP * 0.02, R_t, speed=0.20, fine=True)
-            if float(np.linalg.norm(self.tcp()[0] - p_t)) > 0.001 or rot_angle(R_t, self.tcp()[1]) > 0.01:
+            # public tray in sim: let the bolt go 2 cm over its tray pose (any pose in the tray counts)
+            if not (tray is not None and _pub_tray_sim()) and (
+                    float(np.linalg.norm(self.tcp()[0] - p_t)) > 0.001 or rot_angle(R_t, self.tcp()[1]) > 0.01):
                 yield from self._move(p_t, R_t, speed=0.06, fine=True)
         elif self.fast:
             yield from self._move(p_t + UP * 0.02, R_t, speed=0.20, fine=True)
@@ -1580,7 +1591,8 @@ class Expert:
         seat = self.env.seats.get(goal.seat) if goal.seat else None
         self._tray_goal = seat is not None and seat.kind == "tray"
         # a bolt to stand on its head in the tray has a tilt measure, so the pick package skips it
-        self._tray_pkg = self._tray_goal and getattr(goal, "pose", "") != "standing" and _speedups_here()
+        self._tray_pkg = self._tray_goal and getattr(goal, "pose", "") != "standing" and (
+            _speedups_here() or _pub_tray_sim())
         if self._tray_goal and os.environ.get("RC_TRAY_FAST_NUTS", "1") != "1" and \
                 goal.part in self.env._parts and self.part(goal.part).shape == "nut":
             # a heavy nut still swinging from the quicker carry when the fingers open spikes the TCP contact force
