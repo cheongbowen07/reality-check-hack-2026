@@ -143,6 +143,14 @@ def _real_fixture_guard(goals, parts, part_ids, w, only_unmet):
     so drop it: the nut is still placed, and the end-of-plan retry re-plans from HOME (both bolts may be seen then).
     (2) On a re-plan, a bolt standing in bore_m16 can only be the M16 (the M24 cannot enter the 20 mm hole), whatever
     size or axis the side views read for it, so the bolt goal is met; never re-pick it or send the M24 onto it."""
+    try:
+        return _real_fixture_guard_inner(goals, parts, part_ids, w, only_unmet)
+    except Exception as e:  # never let a guard error end a real run: fall back to the unguarded plan
+        print(f"[rc-scripted] real fixture guard skipped ({type(e).__name__}: {e})", flush=True)
+        return goals
+
+
+def _real_fixture_guard_inner(goals, parts, part_ids, w, only_unmet):
     keep = []
     seat16 = w.seats.get("bore_m16")
     seated16 = False

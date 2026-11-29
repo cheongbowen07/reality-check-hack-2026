@@ -829,6 +829,7 @@ class Expert:
         self.carry = 1.0  # speed factor while holding a part (slower for fragile grasps)
         self._tray_goal = False
         self.m24_hp_target_locked = False
+        self._rot_end = None  # pick-transit turn fraction (two-bolt sim); never carried into a new episode
         self.failed, self.reason, self.done = False, "", False
         if self.vary:
             # Seeded from the episode so a given (task, seed) replays identically.
