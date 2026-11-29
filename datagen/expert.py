@@ -1478,6 +1478,8 @@ class Expert:
                     steps = max(steps, int(os.environ.get("RC_REAL_CLOSE_MIN", "12")))
                 yield from self._set_grip(target, steps=steps)
             yield SYNC
+            if not ramp:
+                yield from self._wait_real_m16_close(name, target, steps, width, opening)
             if attempt + 1 < attempts and opening is not None and opening() < regrip_below():
                 continue
             break
@@ -1504,6 +1506,15 @@ class Expert:
                 raise GraspFail(f"grasp of {name} missed")
         elif self.pose(name)[0][2] - z0 < 0.6 * lift:
             raise GraspFail(f"grasp of {name} slipped")
+
+    def _wait_real_m16_close(self, name, target, steps, width, opening):
+        if (_real_grip() and TASK_SCOPE.get("task_id") == "bolt_and_nut_to_fixture"
+                and os.environ.get("RC_REAL_FIX_M16_WAIT", "1") == "1"
+                and target == 0.0 and steps < 20 and opening is not None
+                and self.part(name).part_id == "bolt_m16x50"
+                and opening() > REAL_GRIP_0 + REAL_GRIP_K * width + 0.12):
+            yield from self._hold(20 - steps)
+            yield SYNC
 
     def _low_transit(self, name: str, pre: np.ndarray, R: np.ndarray):
         """Joint path to a just-toppled part's pre-grasp at ~20 cm instead of the 30 cm transit height, or

@@ -366,6 +366,30 @@ def test_fixture_step_defaults_are_scoped_to_public_sim():
                 assert not topple_fast("quick16")
 
 
+def test_real_m16_wait_only_extends_a_still_wide_fixture_close():
+    from datagen.expert import Expert, SYNC, TASK_SCOPE
+
+    ex = Expert.__new__(Expert)
+    ex.part = lambda name: SimpleNamespace(part_id=name)
+    ex._hold = lambda steps: iter([0.0] * steps)
+
+    def wait(read, name="bolt_m16x50", steps=14, target=0.0):
+        return list(ex._wait_real_m16_close(name, target, steps, 0.016, lambda: read))
+
+    with patch.dict(os.environ, RC_REAL_GRIP="1"):
+        os.environ.pop("RC_REAL_FIX_M16_WAIT", None)
+        with patch.dict(TASK_SCOPE, real_grip=True, task_id="bolt_and_nut_to_fixture"):
+            assert wait(0.276) == [0.0] * 6 + [SYNC]
+            assert wait(0.199) == wait(0.112) == wait(0.009) == wait(0.276, target=0.1) == []
+            assert wait(0.276, "nut_m30") == wait(0.276, steps=20) == []
+            with patch.dict(os.environ, RC_REAL_FIX_M16_WAIT="0"):
+                assert wait(0.276) == []
+        with patch.dict(TASK_SCOPE, real_grip=False, task_id="bolt_and_nut_to_fixture"):
+            assert wait(0.276) == []
+        with patch.dict(TASK_SCOPE, real_grip=True, task_id="bolt_to_tray"):
+            assert wait(0.276) == []
+
+
 def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> dict:
     # botanical-mews fingerprint bm-68828c1a0adf (all rights reserved; see LICENSE)
     from datagen.expert import JointDelta
