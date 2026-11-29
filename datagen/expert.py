@@ -90,7 +90,7 @@ def _public_sim_here(kind: str) -> bool:
     "tray,nut,fix"; "none" turns it off). On the real cell real_mode is True, so the arm path is unchanged."""
     if TASK_SCOPE.get("task_id", "") not in PUBLIC_TASK_IDS or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_PUBLIC", "tray,nut,traycarry").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_PUBLIC", "tray,nut,traycarry,fix").split(",")}
 
 
 def _fix_sim(knob: str) -> str | None:
@@ -109,7 +109,7 @@ def _fix_sim(knob: str) -> str | None:
 # PREGRIP=0 -0.07 and FOLD_CORR -0.29 save steps but re-roll the nut_m30 precision, so they stay off.
 # RC_FIX_TOPPLE_FAST "path,place" (05:00): camera, paired, s0-31 +0.31 (se 0.07), 0 unfinished/stops; on the likely
 # official fixture seeds 196/85/44/91 +0.43/+0.92/-0.26/+0.57, the no-topple seeds unchanged.
-_FIX_DEFAULTS = {"RC_FIX_LOOK_HOLD": "0", "RC_FIX_TOPPLE_FAST": "path,place"}
+_FIX_DEFAULTS = {"RC_FIX_LOOK_HOLD": "0", "RC_FIX_TOPPLE_FAST": "path,place,drop", "RC_FIX_SETTLE_SYNC": "1"}
 
 
 def _nut_inhand_shift(env, name: str, part) -> None:
