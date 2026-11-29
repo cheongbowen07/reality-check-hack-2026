@@ -168,7 +168,7 @@ def _m24_head_press(part, goal, env=None) -> bool:
     if not (os.environ.get("RC_M24_HPRESS", "1") == "1" and _speedups_here()
             and part.part_id.split("_")[1].split("x")[0] == "m24" and not getattr(goal, "on", "")):
         return False
-    if env is not None and os.environ.get("RC_M24_HP_NO_BIGGER", "1") == "1":
+    if env is not None and os.environ.get("RC_M24_HP_NO_BIGGER", "0") == "1":
         for other in getattr(env, "_parts", {}).values():
             pid = getattr(getattr(other, "part", None), "part_id", "")
             if pid.startswith("bolt_m"):
