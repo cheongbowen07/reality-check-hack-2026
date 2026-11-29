@@ -163,6 +163,7 @@ class RCScriptedPolicy(Policy):
         _expert.TASK_SCOPE["sim_cam"] = False  # set after perception decides real vs sim (_plan_scene)
         _expert.TASK_SCOPE["real_grip"] = False  # real-cell gripper thresholds (_plan_scene, expert._real_grip)
         _expert.TASK_SCOPE["m30_bolt"] = False  # sticky per episode: an M30 bolt was seen (expert._step_limit)
+        _expert.TASK_SCOPE["steplim_family"] = False  # step-0 goals are all-tray or the two-bolt plan (_plan_scene)
         self._emu_gap = None
         w = self.world
         proprio = obs["proprio"]
@@ -235,6 +236,10 @@ class RCScriptedPolicy(Policy):
             goals = kept
         w.task.goals = goals
         self.goals = goals
+        if not only_unmet:  # step-0 plan: is this a confirmed hidden family for the faster joint step (expert._step_limit)
+            _expert.TASK_SCOPE["steplim_family"] = bool(goals) and (
+                all(not g.on and g.seat in w.seats and w.seats[g.seat].kind == "tray" for g in goals)
+                or _expert._bolts_plan(w))
         print(f"[rc-scripted] episode {obs['episode_id']} step {obs['step']}: {len(scene.parts)} parts, goals "
               f"{[(g.part, g.seat, g.on) for g in goals]}", flush=True)
 

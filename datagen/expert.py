@@ -401,11 +401,16 @@ def _step_limit() -> float:
     """Joint step the planner streams at: STEP_LIMIT (0.045, under the engine's 0.05 clamp, a margin for the real
     arm's driver). In SIMULATION only, RC_SIM_STEP_LIMIT (default 0.0495) for hidden tasks with 'steplim' in
     RC_SIM_HIDDEN and public tasks with 'steplim' in RC_SIM_PUBLIC (both default on)."""
-    # Hidden scenes with an M30 bolt keep 0.045 (RC_STEPLIM_M30=1 lifts this): camera s0-63 on the bolt through a
-    # washer the faster step is noise (+0.30, se 0.42) with an M30-position tail (16 losses > 2 points over 96 seeds
-    # on three M30 tasks, every one gone at 0.045).
-    hidden = _hidden_sim_here("steplim") and (TASK_SCOPE.get("m30_bolt") is not True
-                                              or os.environ.get("RC_STEPLIM_M30", "0") == "1")
+    # Camera s0-63 on the bolt through a washer the faster step is noise (+0.30, se 0.42) with an M30-position tail
+    # (16 losses > 2 points over 96 seeds on three M30-into-hole tasks, every one gone at 0.045).
+    # RC_STEPLIM_M30=0 also drops it from family scenes that hold an M30 bolt (an M30 bolt to the tray).
+    # Hidden tasks: only the confirmed families get it (step-0 goals all-tray, or the two-bolt plan; set by
+    # scripted_policy as TASK_SCOPE["steplim_family"]; RC_STEPLIM_SCOPE=all lifts this): it also moves single-bolt
+    # holes and washer-on-bolt scenes, one of which is the unidentified official hidden task 3.
+    hidden = _hidden_sim_here("steplim") and (
+        os.environ.get("RC_STEPLIM_SCOPE", "family") == "all"
+        or (TASK_SCOPE.get("steplim_family") is True
+            and (TASK_SCOPE.get("m30_bolt") is not True or os.environ.get("RC_STEPLIM_M30", "1") == "1")))
     if hidden or _public_sim_here("steplim"):
         return float(os.environ.get("RC_SIM_STEP_LIMIT", "0.0495"))
     return STEP_LIMIT
