@@ -2566,7 +2566,7 @@ class Expert:
         # in-hand shift as for nuts), so a washer let go 'centred' lands that far off the bolt axis (oracle: +0.7..1.0 mm
         # on every M30 rep, Q limited by 'washer_m33 position'). Aim RC_WOB_SHIFT_Y_MM (default -0.45) along tool Y
         # instead. Oracle, standing M30 s0-30 even: 104.00 -> 107.56, Q 0.905 -> 1.000 on 16/16; M24 +1.5.
-        sy = os.environ.get("RC_WOB_SHIFT_Y_MM", "-0.7").strip().lower()
+        sy = os.environ.get("RC_WOB_SHIFT_Y_MM", "-0.6").strip().lower()
         d = np.zeros(3)
         if sy not in ("", "0", "off", "none") and _speedups_here() and TASK_SCOPE.get("sim_cam") is True:
             _, Rt_now = self.tcp()
