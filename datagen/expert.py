@@ -169,7 +169,10 @@ def _fix_has(knob: str, key: str) -> bool:
 # official fixture seeds 196/85/44/91 +0.43/+0.92/-0.26/+0.57, the no-topple seeds unchanged.
 _FIX_DEFAULTS = {"RC_FIX_LOOK_HOLD": "0", "RC_FIX_TOPPLE_FAST": "path,place,drop,quick16", "RC_FIX_SETTLE_SYNC": "1",
                 "RC_FIX_NUT_INHAND_X_MM": "0.6", "RC_FIX_PRESS": "retime,noup", "RC_FIX_TPICK": "nosettle",
-                "RC_FIX_PICKROT": "1.0"}
+                "RC_FIX_PICKROT": "1.0", "RC_FIX_PREGRIP": "0", "RC_FIX_CLOSE": "8,7"}
+# RC_FIX_PREGRIP "0" + RC_FIX_CLOSE "8,7" (29 Nov): RTX-PRO-6000 camera, measure mode, paired same-container s0-63 on
+# 54fed84: +0.50 (se 0.16), 57 up / 7 down, -13.6 steps, Q 0.986 both, 0 unfinished/stops, flange peak 0.45; the
+# official-like seeds 89/196/85/44: 308/455/367/459 steps against 319/470/383/476, Q 1.0.
 
 
 def _nut_inhand_shift(env, name: str, part) -> None:
@@ -1442,6 +1445,11 @@ class Expert:
                 # hidden tray goals in SIMULATION only ('trayclose' in RC_SIM_HIDDEN, off by default): the quick close takes
                 # 7 steps, not 9 (fresh-eyes oracle, 8 tray tasks x s0-7: -2 steps per lying pick, Q 1, 0 down)
                 quick_def = "7" if (self._tray_goal and _hidden_sim_here("trayclose")) else "9"
+                # public fixture in SIMULATION only (_fix_sim, never the real arm): RC_FIX_CLOSE = "plain,quick" close
+                # steps (default "8,7", not 14 and 9); see _FIX_DEFAULTS.
+                fc = _fix_sim("RC_FIX_CLOSE")
+                if fc is not None:
+                    close_def, quick_def = (fc.split(",") + [quick_def])[:2]
                 steps = int(os.environ.get("RC_CLOSE_QUICK", quick_def)) if quick else int(os.environ.get("RC_CLOSE_STEPS", close_def))
                 if _real_grip():
                     # the real fingers travel ~5 mm per step: 35 mm to the part is ~7 steps
@@ -1463,7 +1471,7 @@ class Expert:
             lift = min(lift, float(os.environ.get("RC_WOB_LIFT", "0.05")))
         quick_lift = quick or (_h4fast(self.env, "quicklift") and os.environ.get("RC_H4_QUICK_LIFT", "0") == "1")
         yield from self._move(p + UP * lift, R, speed=(0.35 if quick else 0.25) if pub_tray else (
-            0.25 if (quick_lift or _wob_key("liftfast")) else 0.15), fine=True)
+            0.25 if (quick_lift or _wob_key("liftfast")) else float(_fix_sim("RC_FIX_LIFT_SPEED") or 0.15)), fine=True)
         # public fixture in SIMULATION only: RC_FIX_PICK "nohold" (off by default) drops the 3-step hold after every pick
         nohold = (getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "nohold")) or _fix_has("RC_FIX_PICK", "nohold")
         yield from self._hold(0 if (pub_tray or nohold or _h4fast(self.env, "lifthold")) else int(os.environ.get("RC_LIFT_HOLD", "3")))
