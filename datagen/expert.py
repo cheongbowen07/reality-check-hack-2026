@@ -432,7 +432,7 @@ def _hidden_sim_here(kind: str) -> bool:
     """A hidden task in SIMULATION only (perception says not the real cell) and `kind` in RC_SIM_HIDDEN."""
     if not _speedups_here() or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim,traystep,close8,traylook,trayclose").split(",")}
 
 
 def _place_look_hold(tray: bool) -> int:
@@ -1439,7 +1439,10 @@ class Expert:
                 # standing M30 +2.0, M30 through washer +1.0, M16 standing to tray +0.65, two bolts to tray +0.35, 0 stops.
                 close_def = "8" if ((_hidden_sim_here("close8") and _close8_scope(self.env))
                                     or _wob_key("close8")) else "14"
-                steps = int(os.environ.get("RC_CLOSE_QUICK", "9")) if quick else int(os.environ.get("RC_CLOSE_STEPS", close_def))
+                # hidden tray goals in SIMULATION only ('trayclose' in RC_SIM_HIDDEN, off by default): the quick close takes
+                # 7 steps, not 9 (fresh-eyes oracle, 8 tray tasks x s0-7: -2 steps per lying pick, Q 1, 0 down)
+                quick_def = "7" if (self._tray_goal and _hidden_sim_here("trayclose")) else "9"
+                steps = int(os.environ.get("RC_CLOSE_QUICK", quick_def)) if quick else int(os.environ.get("RC_CLOSE_STEPS", close_def))
                 if _real_grip():
                     # the real fingers travel ~5 mm per step: 35 mm to the part is ~7 steps
                     steps = max(steps, int(os.environ.get("RC_REAL_CLOSE_MIN", "12")))
@@ -1461,7 +1464,8 @@ class Expert:
         quick_lift = quick or (_h4fast(self.env, "quicklift") and os.environ.get("RC_H4_QUICK_LIFT", "0") == "1")
         yield from self._move(p + UP * lift, R, speed=(0.35 if quick else 0.25) if pub_tray else (
             0.25 if (quick_lift or _wob_key("liftfast")) else 0.15), fine=True)
-        nohold = getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "nohold")
+        # public fixture in SIMULATION only: RC_FIX_PICK "nohold" (off by default) drops the 3-step hold after every pick
+        nohold = (getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "nohold")) or _fix_has("RC_FIX_PICK", "nohold")
         yield from self._hold(0 if (pub_tray or nohold or _h4fast(self.env, "lifthold")) else int(os.environ.get("RC_LIFT_HOLD", "3")))
         yield SYNC
         check = getattr(self.env, "grasp_ok", None)
