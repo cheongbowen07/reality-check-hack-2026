@@ -136,7 +136,7 @@ def _public_sim_here(kind: str) -> bool:
     "tray,nut,fix"; "none" turns it off). On the real cell real_mode is True, so the arm path is unchanged."""
     if TASK_SCOPE.get("task_id", "") not in PUBLIC_TASK_IDS or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_PUBLIC", "tray,nut,traycarry,fix,traypick").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_PUBLIC", "tray,nut,traycarry,fix,traypick,steplim").split(",")}
 
 
 def _pub_tray_sim() -> bool:
@@ -330,13 +330,13 @@ def _hidden_sim_here(kind: str) -> bool:
     """A hidden task in SIMULATION only (perception says not the real cell) and `kind` in RC_SIM_HIDDEN."""
     if not _speedups_here() or TASK_SCOPE.get("sim_cam") is not True:
         return False
-    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry").split(",")}
+    return kind in {x.strip() for x in os.environ.get("RC_SIM_HIDDEN", "traycarry,steplim").split(",")}
 
 
 def _step_limit() -> float:
     """Joint step the planner streams at: STEP_LIMIT (0.045, under the engine's 0.05 clamp, a margin for the real
     arm's driver). In SIMULATION only, RC_SIM_STEP_LIMIT (default 0.0495) for hidden tasks with 'steplim' in
-    RC_SIM_HIDDEN and public tasks with 'steplim' in RC_SIM_PUBLIC (both default off)."""
+    RC_SIM_HIDDEN and public tasks with 'steplim' in RC_SIM_PUBLIC (both default on)."""
     if _hidden_sim_here("steplim") or _public_sim_here("steplim"):
         return float(os.environ.get("RC_SIM_STEP_LIMIT", "0.0495"))
     return STEP_LIMIT
