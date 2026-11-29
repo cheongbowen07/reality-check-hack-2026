@@ -2559,7 +2559,7 @@ class Expert:
                 # only thread it on: let go with its centre RC_WOB_THREAD_MM (default 4) below the shank tip, so it
                 # cannot pick up sideways motion before it is on the shank. Oracle, standing M30, s0-31 even:
                 # 98.57 -> 101.38 (+2.81, 13 up / 3 down, worst -0.35, 0 fails); 10 mm +3.39 but worst -7.8.
-                thr = os.environ.get("RC_WOB_THREAD_MM", "8").strip().lower()
+                thr = os.environ.get("RC_WOB_THREAD_MM", "10").strip().lower()
                 if thr not in ("", "off", "none"):
                     z = float(top[2]) - float(thr) / 1000.0
         # Hidden tasks, SIMULATION only (sim_cam): the sim gripper holds the washer ~0.7 mm off along tool Y (the same
