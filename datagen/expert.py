@@ -1797,7 +1797,11 @@ class Expert:
                 yield from self._move(p_t, R_t, speed=float(_tray_knob("RC_TRAY_LAST_SPEED", "0.06")), fine=True)
         elif self.fast:
             yield from self._move(p_t + UP * 0.02, R_t, speed=0.20, fine=True)
-            yield from self._move(p_t, R_t, speed=0.06, fine=True)
+            # 'hddesc': the M24 head drop's last 2 cm at RC_H4_DESC_SPEED (it is pressed and plumbed next anyway);
+            # the M16 shank drop keeps 0.06 (0.12 there lost Q on s14 / official s57)
+            last = (float(os.environ.get("RC_H4_DESC_SPEED", "0.12"))
+                    if getattr(self, "_hd_place", False) and _h4fast(self.env, "hddesc") else 0.06)
+            yield from self._move(p_t, R_t, speed=last, fine=True)
         else:
             yield from self._move(p_t, R_t, speed=0.08, fine=True)
         if settle and not quick_drop and not (tray is not None and self._tray_goal and _tray_knob("RC_TRAY_PLACE_SETTLE", "1") == "0"):
@@ -2382,6 +2386,7 @@ class Expert:
         z_rel = z0 + max(z - z0, head_top + _hp_knob("RC_M24_HP_CLEAR", 0.002) - low)
         self._rel_steps_override = int(_hp_knob("RC_M24_HP_REL", 2))
         self._no_retreat = True
+        self._hd_place = True
         try:
             yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z_rel]), R_part, above=getattr(self, "_hp_above", 0.05),
                                    face_outward=True, release_gap=G,
@@ -2389,6 +2394,7 @@ class Expert:
         finally:
             self._rel_steps_override = None
             self._no_retreat = False
+            self._hd_place = False
         p0, R0 = self.tcp()
         yv = unit(R0[:, 1] * np.array([1.0, 1.0, 0.0]))
         zv = unit(R0[:, 2] * np.array([1.0, 1.0, 0.0]))
@@ -2490,31 +2496,50 @@ class Expert:
         # 'carryrot' default off: oracle rtm_two_m16_m24 s0-15, 0.85 saved ~3 more steps with Q held, but 1.0
         # cost M16 position on 3/16 (Q 0.72-0.95), so the shank-gripped carry keeps the 0.7 turn.
         self._rot_end = _h4_rot_end(self.env, "carryrot", "RC_H4_CARRY_ROT_END", "off")
+        merged = os.environ.get("RC_BOLT_PRESS", "1") == "1" and _h4fast(self.env, "pressmerge")
+        if merged:
+            self._no_retreat = True  # _press_head goes straight up from the release pose, streamed
+        if _h4fast(self.env, "rel4"):
+            self._rel_steps_override = int(os.environ.get("RC_H4_REL_STEPS", "4"))
         try:
             yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z]), R_part, above=0.05,
                                    face_outward=True, release_gap=_bk("RC_BORE_RELEASE_GAP", None))
         finally:
             self._rel_steps_override = None
             self._rot_end = None
+            self._no_retreat = False
         if os.environ.get("RC_BOLT_PRESS", "1") == "1":
-            yield from self._press_head(name, seat)
+            yield from self._press_head(name, seat, merged=merged)
 
-    def _press_head(self, name, seat):
+    def _press_head(self, name, seat, merged: bool = False):
         """A dropped bolt rests leaning in its hole's play (tip on the wall, head corners on the chamfer):
         press straight down on the head with the closed fingertips so the corners settle evenly on the 45°
         chamfer and the bolt stands up straight."""
+        def back_off():
+            # merged ('pressmerge', H4 sim): the _place retreat (straight up 8 cm, or back along a near-vertical
+            # approach) planned coarse and streamed at the flange cap, not a 7-step min-jerk move and a stop
+            if merged:
+                p_r, R_r = self.tcp()
+                away = -R_r[:, 2] if R_r[2, 2] < -0.94 else UP
+                up = self._plan_move(self.q, p_r + away * 0.08, R_r,
+                                     float(os.environ.get("RC_H4_MERGE_SPEED", "0.8")), min_steps=2, fine=True)
+                yield from self._stream_retime(up, FLANGE_SPEED)
+
         if getattr(self.env, "step_count", 0) > int(os.environ.get("RC_PRESS_UNTIL", "850")):
+            yield from back_off()
             return  # ~60 steps: not worth risking the 1200-step budget for precision
         part = self.part(name)
         goal = next((g for g in self.env.task.goals if g.part == name), None) or _Goal(name, seat.seat_id)
         if not getattr(goal, "on", "") and self.env.head_sink(part, seat) < 0.0005:
+            yield from back_off()
             return  # a head on the flat top face (M30 straight in its hole) does not lean: pressing only costs
             # time. A bolt through a washer is always pressed: its head must settle flat on the washer.
         seated, _ = self.env.seated_pose(goal)  # head on the chamfer, or on the washer under it
         head_top = float(seated[2]) + part.head_local_x + 0.5 * part.head_height
         _, R0 = self.tcp()
         R = topdown(R0[:, 1] if abs(R0[2, 2]) > 0.2 else np.array([0.0, 1.0, 0.0]))
-        yield from self._set_grip(0.0, steps=1)
+        yield from back_off()
+        yield from self._set_grip(0.0, steps=0 if merged else 1)
         c = np.array([seat.xy[0], seat.xy[1], 0.0])
         p_touch = c + UP * (head_top - self.pad_lowest(c, R, 0.0))
         press = float(os.environ.get("RC_BOLT_PRESS_DEPTH", "0.0015"))
