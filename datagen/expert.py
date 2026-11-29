@@ -1473,7 +1473,9 @@ class Expert:
                     yield from self._hold(int(lh))
                 else:
                     yield from self._hold(int(_tray_knob("RC_TRAY_LOOK_HOLD", "3"))
-                                          if getattr(self, "_tray_pkg", False) and self.part(name).shape != "washer" else 3)
+                                          if getattr(self, "_tray_pkg", False) and self.part(name).shape != "washer"
+                                          else int(os.environ.get("RC_PUB_TRAY_WASHER_LOOK", "3"))
+                                          if (self._tray_goal and _pub_tray_sim()) else 3)
                 yield SYNC
                 p0, R0 = self.pose(name)
                 fresh = name in getattr(self, "_fresh_topple", set())
@@ -1534,7 +1536,8 @@ class Expert:
                 c0 = self.grip
                 for i in range(1, ramp + 1):
                     yield from self._set_grip(c0 + (target - c0) * i / ramp, steps=1)
-                yield from self._set_grip(target, steps=8)
+                yield from self._set_grip(target, steps=int(os.environ.get("RC_PUB_TRAY_WASHER_HOLD", "8"))
+                                          if (self._tray_goal and _pub_tray_sim()) else 8)
             else:
                 # hidden tasks in SIMULATION only ('close8' in RC_SIM_HIDDEN): the plain close takes 8 steps, not 14 (the
                 # sim fingers reach the part in ~6). Camera, measure mode, on the 09:22 tree, s0-31: washer onto a
@@ -1545,6 +1548,10 @@ class Expert:
                 # 7 steps, not 9 (fresh-eyes oracle, 8 tray tasks x s0-7: -2 steps per lying pick, Q 1, 0 down)
                 quick_def = "7" if ((self._tray_goal and _hidden_sim_here("trayclose"))
                                     or _fix_has("RC_FIX_CLOSE", "quick7")) else "9"
+                # public tray in SIMULATION only (no precision measure on a tray goal): the quick close takes
+                # RC_PUB_TRAY_QUICK steps (camera, paired, bolt reps s0-63: 5 vs 9 = +0.54, 32 up / 0 down, 0 fails)
+                if self._tray_goal and _pub_tray_sim():
+                    quick_def = os.environ.get("RC_PUB_TRAY_QUICK", "5")
                 steps = int(os.environ.get("RC_CLOSE_QUICK", quick_def)) if quick else int(os.environ.get("RC_CLOSE_STEPS", close_def))
                 if getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "close5"):
                     steps = min(steps, 5)
@@ -2148,7 +2155,9 @@ class Expert:
         R = topdown(finger)
         if part.shape == "washer":
             Rw, cw, ww = self._washer_bore_grasp(name)
-            yield from self._pick(name, Rw, cw, ww, depth=0.004, floor=0.0015, ramp=8, attempts=2,
+            # public tray in SIMULATION only (no precision measure on a tray goal): RC_PUB_TRAY_WASHER_RAMP
+            wr = int(os.environ.get("RC_PUB_TRAY_WASHER_RAMP", "8")) if (self._tray_goal and _pub_tray_sim()) else 8
+            yield from self._pick(name, Rw, cw, ww, depth=0.004, floor=0.0015, ramp=wr, attempts=2,
                                   retry_offset=0.0015 * unit(cw - pos))
         else:
             yield from self._pick(name, R, pos, width, depth=0.010)
