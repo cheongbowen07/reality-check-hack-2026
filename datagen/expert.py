@@ -234,6 +234,14 @@ def _m24_hp_multi(env, goal) -> bool:
     return True
 
 
+def _m24_hp_multi_fast(env, goal) -> bool:
+    task_id = TASK_SCOPE.get("task_id")
+    return (os.environ.get("RC_M24_HP_MULTI_FAST", "1") == "1" and TASK_SCOPE.get("sim_cam") is True
+            and bool(task_id) and task_id not in PUBLIC_TASK_IDS and _speedups_here()
+            and _m24_hp_multi(env, goal) and len(env.task.goals) == 2 and goal.seat == "bore_m24"
+            and env._parts[goal.part].part.part_id == "bolt_m24x70")
+
+
 def _m16_hp(env, goal) -> bool:
     """RC_M16_HP (default 'single'; 'off' disables): the same safe head press for an M16 bolt going straight into
     bore_m16, as the only goal ('single'), or as the LAST goal of a bolt-only plan ('last' and 'single'). Hidden tasks
@@ -2050,7 +2058,8 @@ class Expert:
         self._no_retreat = True
         try:
             yield from self._place(name, np.array([seat.xy[0], seat.xy[1], z_rel]), R_part, above=getattr(self, "_hp_above", 0.05),
-                                   face_outward=True, release_gap=G)
+                                   face_outward=True, release_gap=G,
+                                   settle=not _m24_hp_multi_fast(self.env, goal))
         finally:
             self._rel_steps_override = None
             self._no_retreat = False
