@@ -90,6 +90,19 @@ def _real_grip() -> bool:
 SIM_GRIP_W = np.array([0.0, 0.016, 0.0197, 0.030, 0.046, 0.127])
 SIM_GRIP_R = np.array([0.07, 0.144, 0.175, 0.255, 0.357, 0.997])
 REAL_GRIP_0, REAL_GRIP_K = 0.0088, 6.46
+# The real gripper's command is on its reading's scale: an unblocked command c reads c + 0.003 (dataset), so it
+# opens to (c - REAL_CMD_0) / REAL_GRIP_K, while the sim's command c opens to _GAP(c) (far less: c 0.477 = 51 mm
+# sim, ~73 mm real). Its fingers move ~0.033 of the stroke (~5 mm) per step; the sim's full stroke takes ~6 steps.
+REAL_CMD_0 = 0.0058
+
+
+def real_grip_cmd(c: float) -> float:
+    """A sim-scale gripper command as the real 2F-140 command for the same pad gap (real cell only)."""
+    c = float(c)
+    if c <= 0.0:
+        return 0.0
+    gap = max(0.0, float(np.interp(c, _CMD, _GAP)))
+    return float(np.clip(REAL_CMD_0 + REAL_GRIP_K * gap, 0.0, 1.0))
 
 
 def real_to_sim_opening(x: float) -> float:
@@ -1270,8 +1283,11 @@ class Expert:
                     yield from self._set_grip(c0 + (target - c0) * i / ramp, steps=1)
                 yield from self._set_grip(target, steps=8)
             else:
-                yield from self._set_grip(target, steps=int(os.environ.get("RC_CLOSE_QUICK", "9")) if quick
-                                          else int(os.environ.get("RC_CLOSE_STEPS", "14")))
+                steps = int(os.environ.get("RC_CLOSE_QUICK", "9")) if quick else int(os.environ.get("RC_CLOSE_STEPS", "14"))
+                if _real_grip():
+                    # the real fingers travel ~5 mm per step: 35 mm to the part is ~7 steps
+                    steps = max(steps, int(os.environ.get("RC_REAL_CLOSE_MIN", "12")))
+                yield from self._set_grip(target, steps=steps)
             yield SYNC
             if attempt + 1 < attempts and opening is not None and opening() < regrip_below():
                 continue
