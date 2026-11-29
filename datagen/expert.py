@@ -1025,7 +1025,7 @@ class Expert:
                 p = self.grasp_tcp(centre, R, width, depth, floor=floor)
             if refine is not None:  # look again from just above with the wrist camera
                 yield from self._hold(int(_tray_knob("RC_TRAY_LOOK_HOLD", "3"))
-                                      if self._tray_goal and _speedups_here() and self.part(name).shape != "washer" else 3)
+                                      if getattr(self, "_tray_pkg", False) and self.part(name).shape != "washer" else 3)
                 yield SYNC
                 p0, R0 = self.pose(name)
                 fresh = name in getattr(self, "_fresh_topple", set())
@@ -1042,7 +1042,7 @@ class Expert:
                     centre, R = _rigid_correct(centre, R, p0, R0, p1, R1, self.part(name).shape)
                     p = self.grasp_tcp(centre, R, width, depth, floor=floor)
                     pre_new = p - R[:, 2] * approach
-                    skip = (self._tray_goal and _speedups_here() and _tray_knob("RC_TRAY_CORR_SKIP", "0") == "1" and
+                    skip = (getattr(self, "_tray_pkg", False) and _tray_knob("RC_TRAY_CORR_SKIP", "0") == "1" and
                             float(np.linalg.norm(pre_new - self.tcp()[0])) < 0.003)
                     if not skip:  # a sub-3 mm correction is absorbed by the descent itself
                         yield from self._move(pre_new, R, speed=0.10, fine=True)
@@ -1051,7 +1051,7 @@ class Expert:
             # The grasp itself stays slow in every mode: small parts (the 9 g M16 bolt) are knocked or
             # dropped by a faster descent, a shorter close or a quicker lift.
             down = float(_tray_knob("RC_TRAY_GRASP_SPEED", "0.20")) if tray_quick else (0.20 if quick else 0.12)
-            if self._tray_goal and _speedups_here() and _tray_knob("RC_TRAY_APPROACH2", "0") == "1":
+            if getattr(self, "_tray_pkg", False) and _tray_knob("RC_TRAY_APPROACH2", "0") == "1":
                 # two-phase descent: quick to 2 cm above the grasp, the usual speed for the last 2 cm
                 stop = p - R[:, 2] * 0.02
                 if float(np.linalg.norm(stop - self.tcp()[0])) > 0.005:
@@ -1379,6 +1379,8 @@ class Expert:
     def _achieve(self, goal, slot: int, slots: int) -> Iterator[JointDelta]:
         seat = self.env.seats.get(goal.seat) if goal.seat else None
         self._tray_goal = seat is not None and seat.kind == "tray"
+        # a bolt to stand on its head in the tray has a tilt measure, so the pick package skips it
+        self._tray_pkg = self._tray_goal and getattr(goal, "pose", "") != "standing" and _speedups_here()
         if self._tray_goal and os.environ.get("RC_TRAY_FAST_NUTS", "1") != "1" and \
                 goal.part in self.env._parts and self.part(goal.part).shape == "nut":
             # a heavy nut still swinging from the quicker carry when the fingers open spikes the TCP contact force
@@ -1388,6 +1390,7 @@ class Expert:
             yield from self._achieve_goal(goal, slot, slots)
         finally:
             self._tray_goal = False
+            self._tray_pkg = False
 
     def _achieve_goal(self, goal, slot: int, slots: int) -> Iterator[JointDelta]:
         name = goal.part
