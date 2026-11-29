@@ -308,6 +308,16 @@ def _close8_scope(env) -> bool:
     return "bolts" in keys and _bolts_plan(env)
 
 
+def _close8_btw(env) -> bool:
+    """The bolt-through-a-washer goal pair (the 'btw' branch of _close8_scope), whatever RC_CLOSE8_SCOPE says."""
+    goals = list(getattr(getattr(env, "task", None), "goals", []) or [])
+    seats = getattr(env, "seats", {})
+    if len(goals) != 2:
+        return False
+    base = [g for g in goals if not getattr(g, "on", "") and g.seat in seats and seats[g.seat].kind == "hole_vertical"]
+    return len(base) == 1 and any(getattr(g, "on", "") == base[0].part and g.seat == base[0].seat for g in goals)
+
+
 def _h4fast(env, key: str) -> bool:
     """RC_H4FAST (comma list, 'all', or 'off'; default 'all'): step savings in the two-bolt H4 family only (hidden
     tasks, SIMULATION only, _bolts_plan). Keys: quickhead (the M24 head grasp for the press at quick-grasp speed),
@@ -340,6 +350,26 @@ def _wob_key(key: str) -> bool:
     if v in ("", "0", "off", "none"):
         return False
     return v in ("1", "all") or key in {x.strip() for x in v.split(",")}
+
+
+def _btw_key(key: str) -> bool:
+    """RC_BTW_STEPS (comma list, 'all', or 'off'; default 'transit': the other keys cost Q on camera): step savings for the
+    bolt through a washer (H1) only, hidden tasks in SIMULATION only, active while TASK_SCOPE["btwleg"] is set (the
+    washer pick in _washer_to_hole: 'washer'; the bolt's head pick in _bolt_to_hole_by_head: 'bolt'). Nothing after
+    the bolt's fingers close changes (the bolt lift, carry, hover, insertion and release keep their timing). Keys:
+    wlift / wliftfast (the washer pick only: the RC_WOB_LIFT 5 cm lift at the 0.25 m/s quick-grasp speed, as in H3),
+    transit (the empty-handed transits to the washer and to the bolt planned at RC_WOB_TRANSIT_SPEED, as in H3),
+    lookhold (no 3-step hold before the wrist look at either pre-grasp, as H4FAST; a freshly toppled bolt keeps it)."""
+    leg = TASK_SCOPE.get("btwleg")
+    if not leg or not _speedups_here() or TASK_SCOPE.get("sim_cam") is not True:
+        return False
+    v = os.environ.get("RC_BTW_STEPS", "transit").strip().lower()
+    if v in ("", "0", "off", "none"):
+        return False
+    keys = {"wlift", "wliftfast", "transit", "lookhold"} if v in ("1", "all") else {x.strip() for x in v.split(",")}
+    if key in ("wlift", "wliftfast") and leg != "washer":
+        return False
+    return key in keys
 
 
 def _h4_rot_end(env, key: str, knob: str, default: str) -> float | None:
@@ -1100,7 +1130,7 @@ class Expert:
     def _plan_transit(self, pos, R, z, q):
         p0, _ = self.ik.fk(q)
         speed = float(_tray_knob("RC_TRAY_TRANSIT_SPEED", "0.50")) if self._tray_goal else 0.5
-        if self.grip >= 0.85 and _wob_key("transit"):  # empty-handed transit to the washer (H3, sim only)
+        if self.grip >= 0.85 and (_wob_key("transit") or _btw_key("transit")):  # empty-handed transit to the washer (H3, sim only)
             speed = float(os.environ.get("RC_WOB_TRANSIT_SPEED", "1.0"))
         return self._plan_path([np.array([p0[0], p0[1], max(z, p0[2])]),
                                 np.array([pos[0], pos[1], max(z, pos[2])]), pos], R, speed=speed, q_start=q)
@@ -1379,7 +1409,7 @@ class Expert:
                 # fix-sim (RC_FIX_LOOK_HOLD = steps, e.g. 0): the sim renders the images and reports joint_pos from
                 # one state, so a still arm buys nothing; a part that just toppled, or a retry, keeps the 3 steps
                 lh = _fix_sim("RC_FIX_LOOK_HOLD")
-                if lh is None and _h4fast(self.env, "lookhold"):
+                if lh is None and (_h4fast(self.env, "lookhold") or _btw_key("lookhold")):
                     lh = "0"
                 if lh is not None and not (attempt or name in getattr(self, "_fresh_topple", set())):
                     yield from self._hold(int(lh))
@@ -1459,11 +1489,11 @@ class Expert:
         if self._tray_goal and _tray_knob("RC_TRAY_LIFT", ""):
             lift = min(lift, float(_tray_knob("RC_TRAY_LIFT", "")))  # the carry goes on straight up anyway
         pub_tray = self._tray_goal and _pub_tray_sim()
-        if _wob_key("lift"):
+        if _wob_key("lift") or _btw_key("wlift"):
             lift = min(lift, float(os.environ.get("RC_WOB_LIFT", "0.05")))
         quick_lift = quick or (_h4fast(self.env, "quicklift") and os.environ.get("RC_H4_QUICK_LIFT", "0") == "1")
         yield from self._move(p + UP * lift, R, speed=(0.35 if quick else 0.25) if pub_tray else (
-            0.25 if (quick_lift or _wob_key("liftfast")) else 0.15), fine=True)
+            0.25 if (quick_lift or _wob_key("liftfast") or _btw_key("wliftfast")) else 0.15), fine=True)
         # public fixture in SIMULATION only: RC_FIX_PICK "nohold" (off by default) drops the 3-step hold after every pick
         nohold = (getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "nohold")) or _fix_has("RC_FIX_PICK", "nohold")
         yield from self._hold(0 if (pub_tray or nohold or _h4fast(self.env, "lifthold")) else int(os.environ.get("RC_LIFT_HOLD", "3")))
@@ -2056,8 +2086,13 @@ class Expert:
         part = self.part(name)
         pos, rot = self.pose(name)
         Rw, cw, ww = self._washer_bore_grasp(name)
-        yield from self._pick(name, Rw, cw, ww, depth=0.004, floor=0.0015, ramp=8, attempts=2,
-                              retry_offset=0.0015 * unit(cw - pos))
+        TASK_SCOPE["btwleg"] = "washer" if (any(g.on == name for g in self.env.task.goals)
+                                            and _close8_btw(self.env)) else None
+        try:
+            yield from self._pick(name, Rw, cw, ww, depth=0.004, floor=0.0015, ramp=8, attempts=2,
+                                  retry_offset=0.0015 * unit(cw - pos))
+        finally:
+            TASK_SCOPE["btwleg"] = None
         _, Rp = self.pose(name)
         R_part = rot_axis(*_align(Rp[:, 2] * np.sign(Rp[2, 2]), UP)) @ Rp
         # Resting on the face (friction holds it), then open only enough to unclamp and lift the inner pad
@@ -2117,7 +2152,11 @@ class Expert:
             p_g = self.grasp_tcp(centre, R, width, part.lying_radius, floor=TABLE_CLEAR)
             if not (self._reachable(p_g, R) and self._reachable(p_g - R[:, 2] * 0.07, R)):
                 return False
-            yield from self._pick(name, R, centre, width, depth=part.lying_radius, allow_flip=False)
+            TASK_SCOPE["btwleg"] = "bolt" if _close8_btw(self.env) else None
+            try:
+                yield from self._pick(name, R, centre, width, depth=part.lying_radius, allow_flip=False)
+            finally:
+                TASK_SCOPE["btwleg"] = None
             _btw_inhand_shift(self.env, name)
             _btw_inhand_z_shift(self.env, name, part, self.part(goal.on))
         else:
