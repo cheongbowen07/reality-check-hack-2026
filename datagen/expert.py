@@ -194,13 +194,14 @@ def _tray_knob(name: str, off: str) -> str:
 
 
 def topple_fast(key: str) -> bool:
-    """RC_TOPPLE_FAST: quicker topples (default off). "1"/"all" turns on every part but quick16, or a comma
+    """RC_TOPPLE_FAST: quicker topples (hidden tasks; default "place,path", but never for a toppled M30 bolt, see
+    Expert._drop_tilted). "1"/"all" turns on every part but quick16, or a comma
     list of: place (no transit up to 30 cm and back inside the drop), drop (one quick descent, no settle,
     shorter release), path (lift, carry and tilt as one path, low near the fixture when clear of it),
     repick (low transit to the toppled part when the way is clear), j6 (well away from the fixture, the drop
     pose with the least wrist-3 turn even if the gripper body faces the block), quick16 (quick grasp for any
     bolt being toppled)."""
-    v = os.environ.get("RC_TOPPLE_FAST", "0").strip().lower()
+    v = os.environ.get("RC_TOPPLE_FAST", "place,path").strip().lower()
     if not _speedups_here():  # public fixture task in sim only: RC_FIX_TOPPLE_FAST (same parts, e.g. "place")
         v = _fix_sim("RC_FIX_TOPPLE_FAST") or "0"
     if v in ("", "0", "off", "none"):
@@ -2055,6 +2056,12 @@ class Expert:
         if chosen is None:
             raise ExpertFail("no reachable way to put the part down tilted")
         xy, R_part, p_part = chosen
+        # Hidden tasks: no quick topple for an M30 bolt (camera, paired, s0-11: var_bolt_m30_hole -1.76 and the H1
+        # bolt-through-washer proxy -1.53, while M24/M16/nut topples gained +0.4..+1.3); RC_TOPPLE_FAST_NO_M30=0 drops it.
+        tf = topple_fast
+        if (_speedups_here() and os.environ.get("RC_TOPPLE_FAST_NO_M30", "1") == "1"
+                and self.part(name).part_id.startswith("bolt_m30")):
+            tf = lambda key: False  # noqa: E731
         # Carry it over the drop spot first with the gripper as it is (vertical, nothing hanging low),
         # and only tilt there: tilting at the pick spot next to the fixture swings the camera and
         # bracket into the block on the way.
@@ -2070,7 +2077,7 @@ class Expert:
         p_t = p_part - R_t @ o_in
         hover = p_t + UP * 0.05
         qs = self._drop_path(name, p_now, R_now, hover, R_t, R_in, o_in, z_low, clear, lowest_local) \
-            if topple_fast("path") else None
+            if tf("path") else None
         if qs is not None:
             yield from self._stream(qs)
         else:
@@ -2080,8 +2087,8 @@ class Expert:
             yield from self._move(np.array([hover[0], hover[1], max(hover[2], z_low)]), R_t, speed=0.25)
             yield from self._move(hover, R_t, speed=0.20)
         yield from self._place(name, p_part, R_part, above=0.05, retreat=0.06, on_fixture=False,
-                               allow_flip=False, transit=not topple_fast("place"),
-                               quick_drop=topple_fast("drop"))
+                               allow_flip=False, transit=not tf("place"),
+                               quick_drop=tf("drop"))
         p, R = self.tcp()
         yield from self._move(np.array([p[0], p[1], max(p[2], 0.20)]), R, speed=0.25)
         policy_side = getattr(self.env, "refine_part", None) is not None
