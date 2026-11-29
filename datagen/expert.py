@@ -2335,7 +2335,7 @@ class Expert:
         # (position Q 0.12-1.0), one let go just above the face lands nearly centred. Only for shanks up to 75 mm
         # (M16x50, M24x70): with the 100 mm M30 shank the bolt's tip reaches the gripper and knocks the bolt over.
         # Oracle, washer on a standing M24, s0-11 (6 M24 seeds): 88.8 -> 100.9, every seed >= 92.
-        low = os.environ.get("RC_WOB_LOW_MM", "0").strip().lower()
+        low = os.environ.get("RC_WOB_LOW_MM", "15").strip().lower()
         uh = pts.get("under_head") if isinstance(pts, dict) else None
         if low not in ("", "0", "off", "none") and _speedups_here() and uh is not None:
             shank = abs(float(top[2]) - float(uh[2]))
@@ -2346,7 +2346,7 @@ class Expert:
                 # only thread it on: let go with its centre RC_WOB_THREAD_MM (default 4) below the shank tip, so it
                 # cannot pick up sideways motion before it is on the shank. Oracle, standing M30, s0-31 even:
                 # 98.57 -> 101.38 (+2.81, 13 up / 3 down, worst -0.35, 0 fails); 10 mm +3.39 but worst -7.8.
-                thr = os.environ.get("RC_WOB_THREAD_MM", "off").strip().lower()
+                thr = os.environ.get("RC_WOB_THREAD_MM", "8").strip().lower()
                 if thr not in ("", "off", "none"):
                     z = float(top[2]) - float(thr) / 1000.0
         yield from self._place(name, np.array([top[0], top[1], z]), R_part, above=0.04, on_fixture=False)
