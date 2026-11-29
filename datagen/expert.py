@@ -1384,7 +1384,7 @@ class Expert:
                release_gap: float | None = None, retreat: float = 0.08,
                face_outward: bool = False, on_fixture: bool = True, clear_block: bool = False,
                allow_flip: bool = True, settle: bool = True, transit: bool = True,
-               quick_drop: bool = False) -> Iterator[JointDelta]:
+               quick_drop: bool = False, inhand_x_bias: float = 0.0) -> Iterator[JointDelta]:
         """Move so the held part reaches (p_part, R_part), release, back off along the approach.
         transit=False: already at the hover (a topple drop), only correct to it there. quick_drop: a part
         let go to fall over (precision does not matter): one quick descent, no settle, shorter release."""
@@ -1452,6 +1452,9 @@ class Expert:
                 ok_alt, room_alt = self._wrist_ok(pt_alt, Rt_alt)
                 if ok_alt or room_alt > room:
                     R_part, R_t, p_t = R_alt, Rt_alt, pt_alt
+        if inhand_x_bias and R_t[1, 0] > 0.0:
+            o_in = o_in + np.array([inhand_x_bias, 0.0, 0.0])
+            p_t = p_part - R_t @ o_in
         tray = next((self.env.seats[g.seat] for g in self.env.task.goals if g.part == name and
                      g.seat in self.env.seats and self.env.seats[g.seat].kind == "tray"), None)
         if tray is not None and self._tray_goal and above > 0.02 and _tray_knob("RC_TRAY_ABOVE", ""):
@@ -1896,8 +1899,9 @@ class Expert:
             target -= 0.0005 * unit(radial)
         # The M24 pocket is close to the M30 bore; leave clearance for a seated bolt.
         release_gap = part.across_flats + 0.012 if part.part_id == "nut_m24" else None
+        bias = float(_fix_sim("RC_FIX_NUT_INHAND_X_MM") or 0) * 1e-3 if part.part_id == "nut_m30" else 0.0
         yield from self._place(name, target, R_part, above=0.05, release_gap=release_gap,
-                               settle=part.part_id != "nut_m30")
+                               settle=part.part_id != "nut_m30", inhand_x_bias=bias)
 
     def _washer_to_hole(self, name, seat):
         part = self.part(name)
