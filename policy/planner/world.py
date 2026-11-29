@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -199,6 +200,11 @@ class PolicyWorld:
         self.data.qpos[:6] = q
         self.data.qvel[:6] = np.asarray(proprio.get("joint_vel", np.zeros(6)), float)
         self.gripper = float(proprio.get("gripper", 1.0))
+        emu = os.environ.get("RC_GRIP_EMU_REAL", "")
+        if emu:  # TEST ONLY (unset in every build): report the sim reading on the real 2F-140's scale, minus emu mm
+            from datagen.expert import REAL_GRIP_0, REAL_GRIP_K, SIM_GRIP_R, SIM_GRIP_W
+            width = float(np.interp(self.gripper, SIM_GRIP_R, SIM_GRIP_W)) - float(emu) / 1000.0
+            self.gripper = float(np.clip(REAL_GRIP_0 + REAL_GRIP_K * max(width, 0.0), 0.0, 1.0))
         self._fk.qpos[:6] = q
         mujoco.mj_kinematics(self.model, self._fk)
         self.data.site_xpos[:] = self._fk.site_xpos
@@ -278,8 +284,9 @@ class PolicyWorld:
         return self.gripper
 
     def grasp_ok(self, name: str, width: float) -> bool:
-        # Closed on nothing reads ~0.07; anything held keeps the fingers measurably apart.
-        return self.gripper > 0.11
+        # Closed on nothing reads ~0.07 (sim; 0.009 on the real arm); anything held keeps the fingers apart.
+        from datagen.expert import grasp_ok_min
+        return self.gripper > grasp_ok_min()
 
     def on_release(self, name: str, p: np.ndarray, R: np.ndarray) -> None:
         self._poses[name] = (np.asarray(p, float), np.asarray(R, float))

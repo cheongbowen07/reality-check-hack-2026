@@ -161,6 +161,7 @@ class RCScriptedPolicy(Policy):
         from datagen import expert as _expert
         _expert.TASK_SCOPE["task_id"] = str(obs.get("task_id", "") or "")  # speed-ups: hidden tasks only
         _expert.TASK_SCOPE["sim_cam"] = False  # set after perception decides real vs sim (_plan_scene)
+        _expert.TASK_SCOPE["real_grip"] = False  # real-cell gripper thresholds (_plan_scene, expert._real_grip)
         w = self.world
         proprio = obs["proprio"]
         w.reset_episode(proprio["joint_pos"], int(obs["step"]), seed=0)
@@ -182,6 +183,10 @@ class RCScriptedPolicy(Policy):
         from datagen import expert as _expert
         # public-task sim-only knobs (_public_sim_here): only when perception says this is NOT the real cell
         _expert.TASK_SCOPE["sim_cam"] = getattr(self.estimator, "real_mode", True) is False
+        # the real arm's gripper scale: real_mode decided by perception, not forced-real sim (RC_PERCEPTION_REAL=1
+        # feeds sim-scale readings); RC_REAL_GRIP_TEST=1 turns it on there for tests
+        _expert.TASK_SCOPE["real_grip"] = getattr(self.estimator, "real_mode", False) is True and (
+            os.environ.get("RC_PERCEPTION_REAL", "auto") not in ("0", "1") or os.environ.get("RC_REAL_GRIP_TEST", "0") == "1")
         w.set_fixture(*scene.fixture)
         _apply_task_size_prior(scene.parts, str(obs.get("task_id", "")))
         part_ids = {p.name: p.part_id for p in scene.parts}
