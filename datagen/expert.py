@@ -168,9 +168,14 @@ def _fix_has(knob: str, key: str) -> bool:
 # RC_FIX_TOPPLE_FAST "path,place" (05:00): camera, paired, s0-31 +0.31 (se 0.07), 0 unfinished/stops; on the likely
 # official fixture seeds 196/85/44/91 +0.43/+0.92/-0.26/+0.57, the no-topple seeds unchanged.
 _FIX_DEFAULTS = {"RC_FIX_LOOK_HOLD": "0", "RC_FIX_TOPPLE_FAST": "path,place,drop,quick16", "RC_FIX_SETTLE_SYNC": "1",
-                "RC_FIX_NUT_INHAND_X_MM": "0.6", "RC_FIX_PRESS": "retime,noup", "RC_FIX_TPICK": "nosettle",
+                "RC_FIX_NUT_INHAND_X_MM": "0.6", "RC_FIX_PRESS": "retime,noup", "RC_FIX_TPICK": "nosettle,nohold,close5",
                 "RC_FIX_PICKROT": "1.0",
-                "RC_FIX_PREGRIP": "0", "RC_FIX_CLOSE": "close8,quick7"}
+                "RC_FIX_PREGRIP": "0", "RC_FIX_CLOSE": "close8,quick7", "RC_FIX_FRESH": "look", "RC_FIX_PUSH_HOLD": "6"}
+# Topple cuts (29 Nov, A100 camera, measure mode, paired same-container s0-63 on 8d36ed2, each alone): RC_FIX_TPICK
+# "nohold,close5" (no lift hold and a 5-step close on a topple's own grasp) +0.09 (se 0.06, 20 up / 1 down, -1.8
+# steps); RC_FIX_FRESH "look" (the 0-step look hold also for a part that just toppled) with RC_FIX_PUSH_HOLD 6 (the
+# hold after a nut push, 14 otherwise) +0.20 (se 0.10, 23 up / 1 down, -2.7 steps); 0 unfinished/stops. Tried and
+# dropped: a 45 deg topple tilt (-1.9, the part stays up) and a retimed drop path (+0.03).
 
 
 def _nut_inhand_shift(env, name: str, part) -> None:
@@ -1412,7 +1417,8 @@ class Expert:
                 lh = _fix_sim("RC_FIX_LOOK_HOLD")
                 if lh is None and (_h4fast(self.env, "lookhold") or _btw_key("lookhold")):
                     lh = "0"
-                if lh is not None and not (attempt or name in getattr(self, "_fresh_topple", set())):
+                if lh is not None and not (attempt or (name in getattr(self, "_fresh_topple", set())
+                                                       and not _fix_has("RC_FIX_FRESH", "look"))):
                     yield from self._hold(int(lh))
                 else:
                     yield from self._hold(int(_tray_knob("RC_TRAY_LOOK_HOLD", "3"))
@@ -1475,6 +1481,8 @@ class Expert:
                 quick_def = "7" if ((self._tray_goal and _hidden_sim_here("trayclose"))
                                     or _fix_has("RC_FIX_CLOSE", "quick7")) else "9"
                 steps = int(os.environ.get("RC_CLOSE_QUICK", quick_def)) if quick else int(os.environ.get("RC_CLOSE_STEPS", close_def))
+                if getattr(self, "_in_topple", False) and _fix_has("RC_FIX_TPICK", "close5"):
+                    steps = min(steps, 5)
                 if _real_grip():
                     # the real fingers travel ~5 mm per step: 35 mm to the part is ~7 steps
                     steps = max(steps, int(os.environ.get("RC_REAL_CLOSE_MIN", "12")))
@@ -2946,7 +2954,7 @@ class Expert:
         yield from self._move(end, R, speed=0.08, fine=True)
         yield from self._move(lift, R, speed=0.15, fine=True)
         yield from self._set_grip(1.0, steps=1)
-        yield from self._hold(14)
+        yield from self._hold(int(_fix_sim("RC_FIX_PUSH_HOLD") or 14))
         setter = getattr(self.env, "set_pose", None)
         if setter is not None:
             setter(name, flat_pos, flat)
