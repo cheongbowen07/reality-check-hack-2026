@@ -158,6 +158,13 @@ def _btw_inhand_shift(env, name: str) -> None:
         env.held = (held[0], held[1], np.asarray(held[2], float) + np.array([0.0, float(v) * 1e-3, 0.0]))
 
 
+def _m24_hp_multi() -> bool:
+    """RC_M24_HP_MULTI (default 1): the M24 head press also when the task has other goals (e.g. M16 + M24 into their
+    holes, the likely H4 family: official H4 78.7-84.7 fits the two-bolt camera proxies, not the single-M24 ones).
+    Oracle M16 + M24 to their holes, s0-7: 80.1 -> 83.7 (8/8), Q-limited -> near the ~85 step ceiling."""
+    return os.environ.get("RC_M24_HP_MULTI", "1") == "1"
+
+
 def _m24_hp_safe_fallback() -> bool:
     return os.environ.get("RC_M24_HP_SAFE_FALLBACK", "1") == "1"
 
@@ -184,7 +191,7 @@ def _m24_head_press(part, goal, env=None) -> bool:
             and part.part_id.split("_")[1].split("x")[0] == "m24" and not getattr(goal, "on", "")):
         return False
     if _m24_hp_safe_fallback() and env is not None:
-        if goal.seat != "bore_m24" or len(env.task.goals) != 1 or not getattr(env, "m24_hp_scene_eligible", True):
+        if goal.seat != "bore_m24" or (not _m24_hp_multi() and (len(env.task.goals) != 1 or not getattr(env, "m24_hp_scene_eligible", True))):
             return False
         active = getattr(env, "active_clutter", None)
         names = env._parts if active is None else {p.name for p in env.task.parts} | set(active)
@@ -1873,7 +1880,7 @@ class Expert:
             # after entry. Hover with the tip this far above the seat instead. True-pose oracle, BTW proxies
             # s0-15 (var_ + sim_bolt_through_washer), 10 mm: +1.66 pooled (se 0.81), >=40 N contacts 7 -> 1.
             above = max(0.05, (part.under_head_x - part.tip_x) + w_thick + float(hov) * 1e-3)
-        if not on_washer and len(self.env.task.goals) == 1 and _m24_head_press(part, goal, self.env):
+        if not on_washer and (_m24_hp_multi() or len(self.env.task.goals) == 1) and _m24_head_press(part, goal, self.env):
             self._hp_above = above
             yield from self._head_drop_press(name, seat, goal, R_part, z0, z, low)
             return True
@@ -1976,7 +1983,7 @@ class Expert:
         goal = next((g for g in self.env.task.goals if g.part == name), None)
         size = part.part_id.split("_")[1].split("x")[0]  # "m30"
         btw_head = os.environ.get("RC_BTW_HEAD", "1") == "1" and bool(getattr(goal, "on", ""))
-        head_press = goal is not None and len(self.env.task.goals) == 1 and _m24_head_press(part, goal, self.env)
+        head_press = goal is not None and (_m24_hp_multi() or len(self.env.task.goals) == 1) and _m24_head_press(part, goal, self.env)
         safe_fallback = head_press and _m24_hp_safe_fallback()
         fresh_shank = False
         if btw_head or head == "1" or (head not in ("", "0") and size in head.split(",") and not getattr(goal, "on", "")) \
