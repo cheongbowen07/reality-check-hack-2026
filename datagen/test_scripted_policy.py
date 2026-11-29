@@ -155,6 +155,40 @@ def test_m24_safe_fallback_press_gates():
             assert _m24_head_press(bolt, goal, env)
 
 
+def test_m24_multi_timing_only_for_hidden_sim_final_bolt():
+    from unittest.mock import patch
+    from datagen.expert import TASK_SCOPE, _m24_hp_multi_fast
+
+    knob = "RC_M24_HP_MULTI_FAST"
+    small = SimpleNamespace(part="small", seat="bore_m16", on="")
+    large = SimpleNamespace(part="large", seat="bore_m24", on="")
+    hole = SimpleNamespace(kind="hole_vertical")
+    parts = {name: SimpleNamespace(part=SimpleNamespace(shape="bolt", part_id=pid))
+             for name, pid in (("small", "bolt_m16x50"), ("large", "bolt_m24x70"))}
+    env = SimpleNamespace(task=SimpleNamespace(goals=[small, large]), _parts=parts,
+                          seats={small.seat: hole, large.seat: hole})
+    with patch.dict("os.environ", RC_M24_HP_MULTI="1", RC_SPEEDUP_SCOPE="hidden", clear=True), \
+            patch.dict(TASK_SCOPE, task_id="4", sim_cam=True):
+        assert _m24_hp_multi_fast(env, large)
+        with patch.dict(TASK_SCOPE, sim_cam=False):
+            assert not _m24_hp_multi_fast(env, large)
+        with patch.dict(TASK_SCOPE, task_id="bolt_and_nut_to_fixture"), patch.dict("os.environ", RC_SPEEDUP_SCOPE="all"):
+            assert not _m24_hp_multi_fast(env, large)
+        with patch.dict(TASK_SCOPE, task_id=""), patch.dict("os.environ", RC_SPEEDUP_SCOPE="all"):
+            assert not _m24_hp_multi_fast(env, large)
+        with patch.dict("os.environ", {knob: "0"}):
+            assert not _m24_hp_multi_fast(env, large)
+        with patch.dict("os.environ", RC_M24_HP_MULTI="0"):
+            assert not _m24_hp_multi_fast(env, large)
+        env.task.goals = [large, small]
+        assert not _m24_hp_multi_fast(env, large)
+        env.task.goals = [large]
+        assert not _m24_hp_multi_fast(env, large)
+        env.task.goals = [small, large]
+        parts["small"].part.shape = "nut"
+        assert not _m24_hp_multi_fast(env, large)
+
+
 def test_m24_reobserve_rejects_decoy_and_ambiguous_matches():
     from policy.scripted_policy import RCScriptedPolicy
 
@@ -241,6 +275,43 @@ def test_btw_inhand_z_hidden_m30_head_grip_only():
             oracle = SimpleNamespace()
             _btw_inhand_z_shift(oracle, "bolt", bolt, washer)
             assert not hasattr(oracle, "held")
+
+
+def test_fixture_nut_shift_respects_sim_gate_and_placement_heading():
+    from datagen.expert import Expert, TASK_SCOPE
+
+    part = SimpleNamespace(part_id="nut_m30", across_flats=0.046, thickness=0.024)
+    seat = SimpleNamespace(seat_id="hex_m30", floor_z=0.04, xy=(0.7, 0.0))
+    ex = Expert.__new__(Expert)
+    ex.env = SimpleNamespace(data=SimpleNamespace(site_xpos=[np.zeros(3)], site_xmat=[np.eye(3)]),
+                             tip=0, task=SimpleNamespace(goals=[]))
+    ex.part = lambda _: part
+    ex.pose = lambda _: (np.zeros(3), np.eye(3))
+    ex.tcp = lambda: ex.pose("nut")
+    ex._nut_pocket_grasp = lambda *_: (np.eye(3), 0.01)
+    ex._pick = ex._move = ex._set_grip = ex._settle = lambda *_, **__: ()
+    ex._wrist_ok = lambda *_: (True, 1.0)
+    ex.vary = ex.fast = ex._tray_goal = False
+    hover = []
+    ex._transit = lambda p, _: hover.append(p) or ()
+
+    with patch.dict(os.environ, RC_SIM_PUBLIC="nut,fix", RC_NUT_INHAND_Y_MM="0"):
+        for task_id, sim, p_id, knob, yaw_sign, expected_shift in (
+            ("bolt_and_nut_to_fixture", True, "nut_m30", "0.5", 1, 0.0005),
+            ("bolt_and_nut_to_fixture", True, "nut_m30", "0.5", -1, 0),
+            ("bolt_and_nut_to_fixture", True, "nut_m30", "off", 1, 0),
+            ("bolt_and_nut_to_fixture", False, "nut_m30", "0.5", 1, 0),
+            ("bolt_and_nut_to_fixture", True, "nut_m24", "0.5", 1, 0),
+            ("bolt_to_tray", True, "nut_m30", "0.5", 1, 0),
+        ):
+            part.part_id = p_id
+            yaw = yaw_sign * math.pi / 4 * 0.5
+            ex.env.seated_pose = lambda _: (None, [math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
+            with patch.dict(TASK_SCOPE, task_id=task_id, sim_cam=sim), patch.dict(os.environ, RC_FIX_NUT_INHAND_X_MM=knob):
+                list(ex._nut_to_pocket("nut", seat))
+            np.testing.assert_allclose(hover.pop(),
+                                       np.array([0.6995, 0, 0.105]) -
+                                       expected_shift * np.array([math.cos(yaw), math.sin(yaw), 0]))
 
 
 def run_episode(env, policy, task_id: str, seed: int, max_steps: int = 1200) -> dict:
